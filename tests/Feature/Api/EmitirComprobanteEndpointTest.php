@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Comprobante;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
 use App\Sri\Firma\FakeXmlSigner;
@@ -263,4 +264,52 @@ it('responde 422 nombrando la clave desconocida en vez de descartarla', function
     expect($respuesta->json('errors.comprobante.0'))
         ->toContain('no reconoce la clave «codigoAusiliar»')
         ->toContain('codigoAuxiliar');
+});
+
+/*
+ * El nombre de cada pago no viaja en el XML, y el RIDE se regenera desde
+ * el XML: se guarda en la presentación del registro, en el orden de los
+ * <pago>.
+ */
+it('guarda el nombre de cada pago junto al registro', function () {
+    $payload = ['factura' => payload_factura(pagos: [
+        ['formaPago' => '20', 'total' => '100.00', 'descripcion' => 'DeUna'],
+        ['formaPago' => '01', 'total' => '15.00'],
+    ])];
+
+    $respuesta = $this->postJson(route('api.v1.comprobantes.emitir'), $payload)->assertSuccessful();
+
+    expect(Comprobante::where('uuid', $respuesta->json('id'))->sole()->presentacion)->toBe(['pagos' => [
+        ['formaPago' => '20', 'total' => '100.00', 'descripcion' => 'DeUna'],
+        ['formaPago' => '01', 'total' => '15.00', 'descripcion' => null],
+    ]])
+        ->and(base64_decode($respuesta->json('xmlFirmado')))->not->toContain('DeUna');
+});
+
+it('no guarda nombres de pago si el integrador no los envía', function () {
+    $respuesta = $this->postJson(route('api.v1.comprobantes.emitir'), payload_emision('factura'))->assertSuccessful();
+
+    expect(Comprobante::where('uuid', $respuesta->json('id'))->sole()->presentacion)->toBeNull();
+});
+
+it('responde 422 ante un nombre de pago de más de 100 caracteres', function () {
+    $payload = ['factura' => payload_factura(pagos: [
+        ['formaPago' => '20', 'total' => '115.00', 'descripcion' => str_repeat('a', 101)],
+    ])];
+
+    $this->postJson(route('api.v1.comprobantes.emitir'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('comprobante');
+});
+
+/*
+ * Por HTTP un nombre en blanco no llega al DTO: TrimStrings y
+ * ConvertEmptyStringsToNull lo vuelven null, y cuenta como no enviado.
+ */
+it('trata un nombre de pago en blanco como no enviado', function () {
+    $payload = ['factura' => payload_factura(pagos: [['formaPago' => '20', 'total' => '115.00', 'descripcion' => ' ']])];
+
+    $respuesta = $this->postJson(route('api.v1.comprobantes.emitir'), $payload)->assertSuccessful();
+
+    expect(Comprobante::where('uuid', $respuesta->json('id'))->sole()->presentacion)->toBeNull();
 });

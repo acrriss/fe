@@ -32,6 +32,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $ride_path
  * @property string|null $external_id id del comprobante en el sistema origen
  * @property array<array-key, mixed>|null $metadata
+ * @property array<array-key, mixed>|null $presentacion lo que el RIDE imprime y el XML no lleva
  * @property Carbon|null $emitido_en
  * @property int|null $contribuyente_id
  * @property-read Contribuyente|null $contribuyente
@@ -82,6 +83,7 @@ class Comprobante extends Model
             'importe_total' => 'decimal:2',
             'mensajes' => 'array',
             'metadata' => 'array',
+            'presentacion' => 'array',
             'autorizado_en' => 'datetime',
             'emitido_en' => 'date',
         ];

@@ -132,3 +132,16 @@ it('un registro fallido sin clave simplemente recibe una nueva', function () {
     $respuesta->assertSuccessful();
     expect($respuesta->json('claveAcceso'))->toMatch('/^\d{49}$/');
 });
+
+it('actualiza los nombres de pago con los del payload corregido', function () {
+    $registro = emision_rechazada();
+
+    $this->postJson(
+        route('api.v1.comprobantes.reintentar', $registro),
+        ['factura' => payload_factura(pagos: [['formaPago' => '20', 'total' => '115.00', 'descripcion' => 'Transferencia']])],
+    )->assertSuccessful();
+
+    expect($registro->refresh()->presentacion)->toBe(['pagos' => [
+        ['formaPago' => '20', 'total' => '115.00', 'descripcion' => 'Transferencia'],
+    ]]);
+});

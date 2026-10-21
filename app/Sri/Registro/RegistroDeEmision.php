@@ -47,6 +47,7 @@ class RegistroDeEmision
             'emitido_en' => $comprobante->fechaEmision()->toDateString(),
             'external_id' => $externalId,
             'metadata' => $metadata,
+            'presentacion' => $comprobante->presentacion(),
         ]);
     }
 
@@ -64,6 +65,7 @@ class RegistroDeEmision
             'razon_social' => $comprobante->infoTributaria->razonSocial,
             'importe_total' => $comprobante->importeTotal(),
             'emitido_en' => $comprobante->fechaEmision()->toDateString(),
+            'presentacion' => $comprobante->presentacion(),
         ]);
 
         return $registro;

@@ -198,3 +198,56 @@ it('exige formas de pago también en nota de débito y liquidación', function (
     'ausente' => [null],
     'bloque vacío' => [['pago' => []]],
 ]);
+
+/*
+ * `descripcion` es el nombre con que el emisor conoce el pago («DeUna»). No
+ * es del SRI: el servicio lo acepta para el RIDE y no lo escribe en el XML,
+ * que sigue validando contra el XSD.
+ */
+it('acepta el nombre del pago y no lo escribe en el XML', function () {
+    $factura = factura_con_pagos([['formaPago' => '20', 'total' => '115.00', 'descripcion' => 'DeUna']]);
+
+    expect($factura->infoFactura->pagos[0]->descripcion)->toBe('DeUna')
+        ->and(ConstruirXml::render($factura))->not->toContain('DeUna');
+});
+
+it('recorta los espacios de los extremos del nombre del pago', function () {
+    $factura = factura_con_pagos([['formaPago' => '20', 'total' => '115.00', 'descripcion' => '  Transferencia  ']]);
+
+    expect($factura->infoFactura->pagos[0]->descripcion)->toBe('Transferencia');
+});
+
+it('acepta un nombre de pago de hasta 100 caracteres', function () {
+    $factura = factura_con_pagos([['formaPago' => '20', 'total' => '115.00', 'descripcion' => str_repeat('a', 100)]]);
+
+    expect($factura->infoFactura->pagos[0]->descripcion)->toHaveLength(100);
+});
+
+it('rechaza un nombre de pago :dataset', function (mixed $descripcion) {
+    $llamada = fn (): FacturaData => factura_con_pagos([
+        ['formaPago' => '20', 'total' => '115.00', 'descripcion' => $descripcion],
+    ]);
+
+    expect($llamada)->toThrow(DatoInvalido::class, 'El campo descripcion debe ser un texto de 1 a 100 caracteres');
+})->with([
+    'vacío' => [''],
+    'solo con espacios' => ['   '],
+    'de más de 100 caracteres' => [str_repeat('a', 101)],
+    'que no es texto' => [[]],
+]);
+
+it('guarda para el RIDE cada pago con su código, su total y su nombre', function () {
+    $factura = factura_con_pagos([
+        ['formaPago' => '20', 'total' => '100.00', 'descripcion' => 'DeUna'],
+        ['formaPago' => '01', 'total' => '15.00'],
+    ]);
+
+    expect($factura->presentacion())->toBe(['pagos' => [
+        ['formaPago' => '20', 'total' => '100.00', 'descripcion' => 'DeUna'],
+        ['formaPago' => '01', 'total' => '15.00', 'descripcion' => null],
+    ]]);
+});
+
+it('no guarda nada para el RIDE cuando ningún pago trae nombre', function () {
+    expect(factura_con_pagos(null)->presentacion())->toBeNull();
+});

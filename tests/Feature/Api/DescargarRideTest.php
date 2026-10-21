@@ -3,7 +3,9 @@
 use App\Models\Comprobante;
 use App\Sri\Contracts\RideGenerator;
 use App\Sri\Ride\LogoRide;
+use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\View;
 
 beforeEach(function () {
     Storage::fake();
@@ -146,4 +148,25 @@ it('responde 404 si el XML ya no está disponible', function () {
 
     $this->getJson(route('api.v1.comprobantes.ride', $registro))
         ->assertNotFound();
+});
+
+/*
+ * El XML autorizado no lleva el nombre de cada pago: el RIDE lo toma de lo
+ * guardado al emitir.
+ */
+it('imprime en el RIDE los nombres de pago guardados al emitir', function () {
+    $registro = comprobante_autorizado_con_xml($this->contribuyente, 'factura');
+    $registro->update(['presentacion' => ['pagos' => [
+        ['formaPago' => '01', 'total' => '115.00', 'descripcion' => 'DeUna'],
+    ]]]);
+
+    $pagos = null;
+    View::composer('ride.factura', function (ViewContract $vista) use (&$pagos): void {
+        $pagos = $vista->getData()['comprobante']->formasDePago();
+    });
+
+    $this->get(route('api.v1.comprobantes.ride', $registro))->assertSuccessful();
+
+    expect($pagos)->toHaveCount(1)
+        ->and($pagos[0]->descripcion)->toBe('DeUna');
 });

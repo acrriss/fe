@@ -20,7 +20,7 @@ class DompdfRideGenerator implements RideGenerator
      * RIDE cacheados con la versión anterior se regeneran en su próxima
      * descarga. El XML autorizado no cambia; solo su representación.
      */
-    public const string VERSION_PLANTILLA = '2026-09-29';
+    public const string VERSION_PLANTILLA = '2026-10-19';
 
     public function __construct(private readonly GeneradorCodigoBarras $codigoBarras) {}
 
@@ -34,6 +34,9 @@ class DompdfRideGenerator implements RideGenerator
             TipoComprobante::GuiaRemision => 'ride.guia-remision',
             TipoComprobante::LiquidacionCompra => 'ride.liquidacion',
         };
+
+        // lo que el XML no lleva (p. ej. el nombre de cada pago) se guardó al emitir
+        $comprobante->aplicarPresentacion($registro->presentacion);
 
         // dompdf trae el subsetting de fuentes activado, pero
         // barryvdh/laravel-dompdf lo apaga en su config y manda su default:

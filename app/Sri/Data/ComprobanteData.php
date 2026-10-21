@@ -52,6 +52,69 @@ abstract class ComprobanteData extends Data
     }
 
     /**
+     * Lo que el RIDE imprime y el XML no lleva, para guardarlo junto al
+     * registro: el RIDE se regenera desde el XML. Hoy, el nombre que el
+     * emisor da a cada forma de pago. Null si no hay nada que guardar.
+     *
+     * Cada pago se guarda con su código y su total, y no solo su nombre,
+     * para que {@see self::aplicarPresentacion()} compruebe que habla del
+     * mismo <pago> antes de usarlo.
+     *
+     * @return array{pagos: list<array{formaPago: string, total: string, descripcion: string|null}>}|null
+     */
+    public function presentacion(): ?array
+    {
+        $pagos = array_values(array_map(
+            fn (PagoData $pago): array => [
+                'formaPago' => $pago->formaPago,
+                'total' => $pago->total,
+                'descripcion' => $pago->descripcion,
+            ],
+            $this->formasDePago(),
+        ));
+
+        $conNombre = array_filter($pagos, fn (array $pago): bool => $pago['descripcion'] !== null);
+
+        return $conNombre === [] ? null : ['pagos' => $pagos];
+    }
+
+    /**
+     * Devuelve al comprobante releído del XML lo que se guardó al emitirlo
+     * ({@see self::presentacion()}). Los pagos se emparejan por posición
+     * —el XML conserva el orden de los <pago>— y el nombre solo se aplica
+     * si el código y el total coinciden: ante cualquier discrepancia el
+     * RIDE imprime el nombre de la Tabla 24, que nunca es falso.
+     *
+     * @param  array<array-key, mixed>|null  $presentacion
+     */
+    public function aplicarPresentacion(?array $presentacion): void
+    {
+        $guardados = $presentacion['pagos'] ?? null;
+
+        if (! is_array($guardados)) {
+            return;
+        }
+
+        $guardados = array_values($guardados);
+
+        foreach (array_values($this->formasDePago()) as $posicion => $pago) {
+            $guardado = $guardados[$posicion] ?? null;
+
+            if (! is_array($guardado) || $pago->descripcion !== null) {
+                continue;
+            }
+
+            $descripcion = $guardado['descripcion'] ?? null;
+            $esElMismoPago = ($guardado['formaPago'] ?? null) === $pago->formaPago
+                && ($guardado['total'] ?? null) === $pago->total;
+
+            if ($esElMismoPago && is_string($descripcion)) {
+                $pago->descripcion = $descripcion;
+            }
+        }
+    }
+
+    /**
      * Las formas de pago tienen que sumar exactamente el importe del
      * documento. La ficha no lo exige y el SRI de pruebas autoriza
      * comprobantes que no cuadran, pero un documento que dice cobrar más o

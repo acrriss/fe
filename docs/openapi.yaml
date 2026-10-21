@@ -1238,6 +1238,18 @@ components:
         total: { type: string, example: '115.00' }
         plazo: { type: string, description: 'Obligatorio cuando corresponda (pago a crédito).' }
         unidadTiempo: { type: string, description: 'Obligatorio cuando corresponda.', example: dias }
+        descripcion:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: DeUna
+          description: >
+            Opcional y **ajeno al SRI**: el nombre con que el emisor conoce
+            este pago («DeUna», «Transferencia», «Cheque»). No viaja en el
+            XML. El RIDE lo imprime en el cuadro «Forma de pago» en lugar del
+            código y el nombre de la Tabla 24, que agrupa medios distintos
+            bajo un mismo código (transferencia y cheque comparten el `20`).
+            Sin él, el RIDE imprime el nombre de la Tabla 24.
     InfoNotaCredito:
       type: object
       additionalProperties: false

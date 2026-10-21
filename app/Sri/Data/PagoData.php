@@ -11,10 +11,20 @@ use Spatie\LaravelData\Data;
 /**
  * Forma de pago (<pagos><pago>), común a factura, nota de débito y
  * liquidación de compra. `formaPago` sigue la tabla 24 de la ficha del SRI.
+ *
+ * `descripcion` no es del SRI: es el nombre con que el emisor conoce el
+ * pago («DeUna», «Transferencia»), que el RIDE imprime en vez del nombre
+ * normativo. La Tabla 24 agrupa medios muy distintos bajo un mismo código
+ * —transferencia, cheque y billeteras comparten el 20— y el comprador no
+ * reconoce «Otros con utilización del sistema financiero». No viaja en el
+ * XML: el comprobante autorizado es el mismo con o sin ella.
  */
 final class PagoData extends Data
 {
     use RechazaClavesDesconocidas;
+
+    /** Cabe en el cuadro «Forma de pago» del RIDE sin desbordarlo. */
+    public const int MAXIMO_DESCRIPCION = 100;
 
     /**
      * Normaliza el bloque <pagos> del payload y exige al menos un <pago>: la
@@ -60,7 +70,38 @@ final class PagoData extends Data
             );
         }
 
+        if (array_key_exists('descripcion', $properties)) {
+            $properties['descripcion'] = self::descripcionValida($properties['descripcion']);
+        }
+
         return self::soloClavesConocidas($properties);
+    }
+
+    /**
+     * La descripción sin los espacios de los extremos.
+     *
+     * @throws DatoInvalido si no es texto, viene vacía o no cabe
+     */
+    private static function descripcionValida(mixed $descripcion): ?string
+    {
+        if ($descripcion === null) {
+            return null;
+        }
+
+        $esperado = 'un texto de 1 a '.self::MAXIMO_DESCRIPCION.' caracteres';
+
+        if (! is_string($descripcion)) {
+            throw DatoInvalido::porFormato('descripcion', $esperado, get_debug_type($descripcion));
+        }
+
+        $recortada = trim($descripcion);
+        $largo = mb_strlen($recortada);
+
+        if ($largo === 0 || $largo > self::MAXIMO_DESCRIPCION) {
+            throw DatoInvalido::porFormato('descripcion', $esperado, $descripcion);
+        }
+
+        return $recortada;
     }
 
     public function __construct(
@@ -68,9 +109,12 @@ final class PagoData extends Data
         public string $total,
         public ?string $plazo = null,
         public ?string $unidadTiempo = null,
+        public ?string $descripcion = null,
     ) {}
 
     /**
+     * Sin `descripcion`, que no es parte del esquema del SRI.
+     *
      * @return array<string, string>
      */
     public function xmlArray(): array
