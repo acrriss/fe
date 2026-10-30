@@ -55,6 +55,14 @@ class Comprobante extends Model
     protected $hidden = ['payload'];
 
     /**
+     * Todo registro creado consume cuota del mes (ConsumoMensual).
+     */
+    protected static function booted(): void
+    {
+        static::created(fn (Comprobante $comprobante) => ConsumoMensual::registrar($comprobante));
+    }
+
+    /**
      * El id autoincremental nunca se expone: la API identifica el recurso
      * por uuid.
      */

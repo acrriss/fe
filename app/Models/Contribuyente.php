@@ -211,9 +211,7 @@ class Contribuyente extends Model
      */
     public function emisionesDelMes(): int
     {
-        return $this->comprobantes()
-            ->whereBetween('created_at', [now()->startOfMonth(), now()->endOfMonth()])
-            ->count();
+        return ConsumoMensual::delContribuyente($this, now());
     }
 
     /**

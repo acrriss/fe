@@ -65,9 +65,7 @@ class Partner extends Authenticatable
      */
     public function emisionesDelMes(): int
     {
-        return $this->comprobantes()
-            ->whereBetween('comprobantes.created_at', [now()->startOfMonth(), now()->endOfMonth()])
-            ->count();
+        return ConsumoMensual::delPartner($this, now());
     }
 
     public function agotoCuotaMensual(): bool
