@@ -15,15 +15,25 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * URI y cuerpo) y la respuesta final. Un reintento con la misma clave y
  * la misma huella devuelve la respuesta guardada; con otra huella, 409.
  *
- * `respuesta` null = la petición original sigue en curso.
+ * Estados de una clave:
+ *  - en curso: sin respuesta ni código (la petición original corre).
+ *  - respondida: con respuesta reproducible.
+ *  - interrumpida: con código (5xx) pero sin respuesta: la petición original
+ *    terminó en un error transitorio después de registrar su comprobante.
+ *
+ * `comprobante_id` es el comprobante que registró la petición original: un
+ * reintento de una petición que no respondió (interrumpida o huérfana)
+ * retoma ese comprobante en vez de emitir otro con el mismo secuencial.
  *
  * @property int $id
  * @property int $contribuyente_id
+ * @property int|null $comprobante_id
  * @property string $clave
  * @property string $huella sha256 de "método|uri|cuerpo"
  * @property int|null $codigo_http
  * @property string|null $respuesta cuerpo JSON de la respuesta original
  * @property-read Contribuyente|null $contribuyente
+ * @property-read Comprobante|null $comprobante
  */
 class ClaveIdempotencia extends Model
 {
@@ -42,6 +52,14 @@ class ClaveIdempotencia extends Model
     public function contribuyente(): BelongsTo
     {
         return $this->belongsTo(Contribuyente::class);
+    }
+
+    /**
+     * @return BelongsTo<Comprobante, $this>
+     */
+    public function comprobante(): BelongsTo
+    {
+        return $this->belongsTo(Comprobante::class);
     }
 
     public function respondida(): bool
@@ -63,6 +81,7 @@ class ClaveIdempotencia extends Model
     public function enCursoVigente(): bool
     {
         return ! $this->respondida()
+            && $this->codigo_http === null
             && $this->updated_at !== null
             && $this->updated_at->addSeconds(config()->integer('sri.idempotencia.en_curso_segundos', 90))->isFuture();
     }

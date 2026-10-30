@@ -2,8 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Resources\ComprobanteResource;
 use App\Models\ClaveIdempotencia;
+use App\Models\Comprobante;
 use App\Models\Contribuyente;
+use App\Sri\Registro\RegistroDeEmision;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -19,13 +22,32 @@ use Symfony\Component\HttpFoundation\Response;
  *  - misma clave + mismo payload → respuesta original (Idempotency-Replayed)
  *  - misma clave + otro payload  → 409 (clave mal reutilizada)
  *  - petición original en curso  → 409 (reintentar en unos segundos)
+ *  - petición original sin respuesta (5xx o proceso muerto) que ya había
+ *    registrado su comprobante → se retoma ESE comprobante (202 con su
+ *    estado) en vez de emitir otro con el mismo secuencial
  *
  * Solo se guardan desenlaces deterministas (2xx/4xx de negocio); ante
- * un 5xx o límites (401/403/429) la clave se libera para reintentar.
+ * un 5xx o límites (401/403/429) la clave se libera para reintentar, salvo
+ * que ya tenga comprobante: entonces queda interrumpida, para retomarlo.
  */
 class ManejarIdempotencia
 {
     public const string CABECERA = 'Idempotency-Key';
+
+    public function __construct(private readonly RegistroDeEmision $registroDeEmision) {}
+
+    /**
+     * Asocia el comprobante que registró esta petición a su Idempotency-Key
+     * (si la trae). Se llama antes de hablar con el SRI.
+     */
+    public static function vincular(Request $request, Comprobante $comprobante): void
+    {
+        $clave = $request->attributes->get(self::class);
+
+        if ($clave instanceof ClaveIdempotencia) {
+            $clave->update(['comprobante_id' => $comprobante->id]);
+        }
+    }
 
     /**
      * @param  Closure(Request): (Response)  $next
@@ -64,9 +86,22 @@ class ManejarIdempotencia
                 409,
                 'La petición original con esta Idempotency-Key sigue en curso; reintente en unos segundos.',
             );
+
+            $comprobante = $existente->comprobante;
+
+            if ($comprobante !== null) {
+                abort_if(
+                    $existente->huella !== $huella,
+                    409,
+                    'La Idempotency-Key ya fue usada con un payload distinto.',
+                );
+
+                return $this->retomar($comprobante);
+            }
         }
 
-        // clave expirada o en-curso huérfana (proceso muerto): se libera
+        // clave expirada, o petición sin respuesta que no llegó a registrar
+        // comprobante: se libera
         $existente?->delete();
 
         return $this->procesarYGuardar($request, $next, $contribuyente, $clave, $huella);
@@ -93,6 +128,8 @@ class ManejarIdempotencia
             abort(409, 'La petición original con esta Idempotency-Key sigue en curso; reintente en unos segundos.');
         }
 
+        $request->attributes->set(self::class, $registro);
+
         $respuesta = $next($request);
 
         if ($this->esDesenlaceDeterminista($respuesta)) {
@@ -100,12 +137,31 @@ class ManejarIdempotencia
                 'codigo_http' => $respuesta->getStatusCode(),
                 'respuesta' => (string) $respuesta->getContent(),
             ]);
+        } elseif ($registro->comprobante_id !== null) {
+            // 5xx con el comprobante ya registrado: la clave queda
+            // interrumpida para que el reintento lo retome
+            $registro->update(['codigo_http' => $respuesta->getStatusCode()]);
         } else {
             // 5xx o rechazo transitorio: liberar la clave para reintentar
             $registro->delete();
         }
 
         return $respuesta;
+    }
+
+    /**
+     * Responde con el estado actual del comprobante de la petición original
+     * y, si sigue pendiente, reencola su emisión (sin duplicarla si ya está
+     * en proceso).
+     */
+    private function retomar(Comprobante $comprobante): Response
+    {
+        $this->registroDeEmision->retomar($comprobante);
+
+        return new ComprobanteResource($comprobante)
+            ->response()
+            ->setStatusCode($comprobante->estado->esFinal() ? 200 : 202)
+            ->header('Idempotency-Replayed', 'true');
     }
 
     private function reproducir(ClaveIdempotencia $registro): Response

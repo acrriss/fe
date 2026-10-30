@@ -2,10 +2,10 @@
 
 namespace App\Console\Commands;
 
-use App\Jobs\ProcesarComprobanteJob;
 use App\Jobs\ReconsultarAutorizacionJob;
 use App\Models\Comprobante;
 use App\Sri\Enums\EstadoComprobante;
+use App\Sri\Registro\RegistroDeEmision;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -29,14 +29,14 @@ class ReconciliarComprobantesCommand extends Command
 
     protected $description = 'Retoma las emisiones pendientes y las reconsultas de comprobantes recibidos que se hayan perdido en la cola';
 
-    public function handle(): int
+    public function handle(RegistroDeEmision $registroDeEmision): int
     {
         $pendientes = $this->reencolar(
             Comprobante::query()
                 ->where('estado', EstadoComprobante::Pendiente)
                 ->whereNotNull('payload')
                 ->where('updated_at', '<', now()->subMinutes(config()->integer('sri.reconciliacion.pendientes_tras_minutos'))),
-            fn (Comprobante $registro) => ProcesarComprobanteJob::dispatch($registro),
+            fn (Comprobante $registro) => $registroDeEmision->retomar($registro),
         );
 
         $recibidos = $this->reencolar(

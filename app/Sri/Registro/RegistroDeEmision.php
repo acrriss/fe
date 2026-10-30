@@ -2,6 +2,7 @@
 
 namespace App\Sri\Registro;
 
+use App\Jobs\ProcesarComprobanteJob;
 use App\Jobs\ReconsultarAutorizacionJob;
 use App\Models\Comprobante;
 use App\Models\Contribuyente;
@@ -146,6 +147,19 @@ class RegistroDeEmision
         $this->publicarEventoDeEstado($registro);
 
         return $registro;
+    }
+
+    /**
+     * Retoma una emisión que quedó pendiente porque quien la procesaba no
+     * terminó (job perdido, petición interrumpida): se reencola con el
+     * payload cifrado que conserva el registro y su misma clave. Si ya se
+     * está procesando, el reencolado no la duplica (job único + candado).
+     */
+    public function retomar(Comprobante $registro): void
+    {
+        if ($registro->estado === EstadoComprobante::Pendiente && $registro->payload !== null) {
+            ProcesarComprobanteJob::dispatch($registro);
+        }
     }
 
     /**

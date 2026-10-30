@@ -7,6 +7,7 @@ use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Exceptions\EmisionFallida;
 use App\Sri\Pipeline\EmisionEnCurso;
 use App\Sri\Pipeline\EmitirComprobante;
+use App\Sri\Registro\BloqueoDeEmision;
 use App\Sri\Registro\RegistroDeEmision;
 use App\Sri\ValueObjects\ClaveAcceso;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -28,8 +29,8 @@ use Throwable;
  *
  * Es único por comprobante: reencolarlo mientras siga vivo no lo duplica.
  *
- * Una emisión nunca corre dos veces a la vez (bloqueo por comprobante,
- * compartido con la reconsulta) y una entrega duplicada de la cola sobre
+ * Una emisión nunca corre dos veces a la vez (BloqueoDeEmision, compartido
+ * con el flujo síncrono y la reconsulta) y una entrega duplicada sobre
  * un registro que ya no está pendiente no hace nada: enviar dos veces la
  * misma clave al SRI produce resultados contradictorios.
  */
@@ -109,22 +110,26 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldBeUnique, Shoul
     }
 
     /**
+     * Si otro ya está emitiendo este comprobante (flujo síncrono, otra
+     * entrega del job), esta copia se descarta: quien tiene el candado lo
+     * resolverá, y si muere, el reconciliador lo retoma.
+     *
      * @return array<int, object>
      */
     public function middleware(): array
     {
-        return [self::bloqueo($this->registro)->releaseAfter(15)];
+        return [self::bloqueo($this->registro)->dontRelease()];
     }
 
     /**
-     * Bloqueo de la emisión de un comprobante, compartido por todos los
-     * jobs que hablan con el SRI sobre él. Caduca por encima del timeout
-     * del job más largo, por si un worker muere sin liberarlo.
+     * El candado de la emisión (BloqueoDeEmision) como middleware de job,
+     * compartido por todos los jobs que hablan con el SRI sobre él.
      */
     public static function bloqueo(Comprobante $registro): WithoutOverlapping
     {
-        return new WithoutOverlapping("emision:{$registro->uuid}")
+        return new WithoutOverlapping(BloqueoDeEmision::clave($registro))
             ->shared()
-            ->expireAfter(180);
+            ->withPrefix('')
+            ->expireAfter(BloqueoDeEmision::SEGUNDOS);
     }
 }

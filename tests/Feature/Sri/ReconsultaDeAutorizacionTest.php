@@ -13,8 +13,11 @@ use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Firma\FakeXmlSigner;
 use App\Sri\Gateways\FakeSriGateway;
 use App\Sri\Pipeline\EmitirComprobante;
+use App\Sri\Registro\BloqueoDeEmision;
 use App\Sri\Registro\RegistroDeEmision;
 use App\Sri\Registro\ResolverAutorizacionPendiente;
+use Illuminate\Pipeline\Pipeline;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
@@ -202,5 +205,59 @@ describe('entregas duplicadas de la emisión asíncrona', function () {
             ->failed(new RuntimeException('timeout'));
 
         expect($registro->refresh()->estado)->toBe(EstadoComprobante::Autorizado);
+    });
+});
+
+/**
+ * Ejecuta el job a través de su middleware, como lo haría el worker
+ * (Queue::fake() intercepta incluso dispatchSync).
+ */
+function procesar_con_middleware(ProcesarComprobanteJob $job): void
+{
+    app(Pipeline::class)
+        ->send($job->withFakeQueueInteractions())
+        ->through($job->middleware())
+        ->then(fn (ProcesarComprobanteJob $job) => $job->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class)));
+}
+
+describe('el candado de la emisión', function () {
+    it('un job que encuentra la emisión en curso se descarta sin tocar el SRI', function () {
+        $registro = registro_pendiente();
+        $candado = Cache::lock(BloqueoDeEmision::clave($registro), 60);
+        $candado->get(); // otro proceso (p. ej. el flujo síncrono) la está emitiendo
+
+        procesar_con_middleware(new ProcesarComprobanteJob($registro));
+
+        expect($this->gateway->xmlRecibido)->toBeNull()
+            ->and($registro->refresh()->estado)->toBe(EstadoComprobante::Pendiente);
+
+        $candado->release();
+        procesar_con_middleware(new ProcesarComprobanteJob($registro));
+
+        expect($registro->refresh()->estado)->toBe(EstadoComprobante::Autorizado);
+    });
+
+    it('el flujo síncrono no emite si otro proceso tiene el candado', function () {
+        $contribuyente = actuar_como_contribuyente();
+        $registro = Comprobante::factory()->create([
+            'contribuyente_id' => $contribuyente->id,
+            'estado' => EstadoComprobante::Fallido,
+        ]);
+        Cache::lock(BloqueoDeEmision::clave($registro), 60)->get();
+
+        $this->postJson(route('api.v1.comprobantes.reintentar', $registro), payload_emision('factura'))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'El comprobante tiene una emisión en curso; consulte su estado en unos segundos.');
+
+        expect($this->gateway->xmlRecibido)->toBeNull();
+    });
+
+    it('jobs y flujo síncrono comparten la misma clave de candado', function () {
+        $registro = registro_pendiente();
+        $bloqueo = ProcesarComprobanteJob::bloqueo($registro);
+
+        expect($bloqueo->getLockKey(new ProcesarComprobanteJob($registro)))->toBe(BloqueoDeEmision::clave($registro))
+            ->and($bloqueo->getLockKey(new ReconsultarAutorizacionJob($registro)))->toBe(BloqueoDeEmision::clave($registro))
+            ->and(new ProcesarComprobanteJob($registro)->middleware()[0]->releaseAfter)->toBeNull();
     });
 });

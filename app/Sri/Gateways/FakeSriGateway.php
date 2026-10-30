@@ -26,6 +26,8 @@ final class FakeSriGateway implements SriGateway
 
     private bool $enProcesamiento = false;
 
+    private bool $caidoEnAutorizacion = false;
+
     public int $consultasDeAutorizacion = 0;
 
     public function devolverComprobantes(): self
@@ -53,6 +55,17 @@ final class FakeSriGateway implements SriGateway
     }
 
     /**
+     * El SRI recibe el comprobante pero el servicio de autorización no
+     * responde (error técnico, no de negocio: p. ej. un SoapFault).
+     */
+    public function caerseEnAutorizacion(): self
+    {
+        $this->caidoEnAutorizacion = true;
+
+        return $this;
+    }
+
+    /**
      * Vuelve a autorizar (p. ej. tras simular un rechazo, para probar el
      * reintento del comprobante corregido).
      */
@@ -61,6 +74,7 @@ final class FakeSriGateway implements SriGateway
         $this->rechazar = false;
         $this->devolver = false;
         $this->enProcesamiento = false;
+        $this->caidoEnAutorizacion = false;
 
         return $this;
     }
@@ -82,6 +96,10 @@ final class FakeSriGateway implements SriGateway
     {
         $this->claveConsultada = $claveAcceso;
         $this->consultasDeAutorizacion++;
+
+        if ($this->caidoEnAutorizacion) {
+            throw new \RuntimeException('Could not connect to host');
+        }
 
         if ($this->enProcesamiento) {
             return new RespuestaAutorizacion('EN PROCESO');

@@ -1,11 +1,14 @@
 <?php
 
+use App\Jobs\ProcesarComprobanteJob;
 use App\Models\ClaveIdempotencia;
 use App\Models\Comprobante;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
+use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Firma\FakeXmlSigner;
 use App\Sri\Gateways\FakeSriGateway;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -181,5 +184,90 @@ describe('idempotencia de emisión (§11)', function () {
             ->assertSuccessful();
 
         expect(ClaveIdempotencia::count())->toBe(1);
+    });
+});
+
+/*
+ * Una petición que registró su comprobante y no llegó a responder (5xx por
+ * el SRI caído, proceso muerto) no debe producir un segundo comprobante con
+ * el mismo secuencial: el reintento con la misma clave retoma el primero.
+ */
+describe('petición original sin respuesta', function () {
+    it('tras un 5xx, el reintento retoma el comprobante en vez de emitir otro', function () {
+        $this->gateway->caerseEnAutorizacion();
+
+        emitir_con_clave('venta-8842')->assertServerError();
+
+        $registro = Comprobante::sole();
+        $clave = ClaveIdempotencia::sole();
+
+        expect($registro->estado)->toBe(EstadoComprobante::Pendiente)
+            ->and($clave->comprobante_id)->toBe($registro->id)
+            ->and($clave->codigo_http)->toBe(500)
+            ->and($clave->respondida())->toBeFalse();
+
+        Queue::fake();
+
+        emitir_con_clave('venta-8842')
+            ->assertStatus(202)
+            ->assertHeader('Idempotency-Replayed', 'true')
+            ->assertJsonPath('data.id', $registro->uuid)
+            ->assertJsonPath('data.estado', 'pendiente')
+            ->assertJsonPath('data.claveAcceso', $registro->clave_acceso);
+
+        expect(Comprobante::count())->toBe(1);
+        Queue::assertPushed(
+            ProcesarComprobanteJob::class,
+            fn (ProcesarComprobanteJob $job): bool => $job->registro->is($registro),
+        );
+    });
+
+    it('si el proceso murió, lo retoma pasada la ventana de "en curso"', function () {
+        $this->gateway->caerseEnAutorizacion();
+        emitir_con_clave('venta-8842');
+
+        // simula que el proceso murió sin responder: ni código ni respuesta
+        $clave = ClaveIdempotencia::sole();
+        $clave->update(['codigo_http' => null]);
+        Queue::fake();
+
+        emitir_con_clave('venta-8842')->assertStatus(409); // aún "en curso"
+
+        $this->travel(2)->minutes();
+
+        emitir_con_clave('venta-8842')
+            ->assertStatus(202)
+            ->assertJsonPath('data.id', Comprobante::sole()->uuid);
+
+        expect(Comprobante::count())->toBe(1);
+        Queue::assertPushed(ProcesarComprobanteJob::class, 1);
+    });
+
+    it('responde con el estado final si el comprobante ya se resolvió', function () {
+        $this->gateway->caerseEnAutorizacion();
+        emitir_con_clave('venta-8842');
+        Comprobante::sole()->update(['estado' => EstadoComprobante::Autorizado, 'payload' => null]);
+        Queue::fake();
+
+        emitir_con_clave('venta-8842')
+            ->assertSuccessful()
+            ->assertJsonPath('data.estado', 'autorizado')
+            ->assertJsonPath('data.estadoFinal', true);
+
+        Queue::assertNotPushed(ProcesarComprobanteJob::class);
+    });
+
+    it('con otro payload sigue siendo un conflicto', function () {
+        $this->gateway->caerseEnAutorizacion();
+        emitir_con_clave('venta-8842');
+        Queue::fake();
+
+        $otroPayload = payload_emision('factura');
+        $otroPayload['factura']['infoTributaria']['secuencial'] = '000000099';
+
+        emitir_con_clave('venta-8842', $otroPayload)->assertStatus(409);
+
+        expect(Comprobante::count())->toBe(1);
+        Queue::assertNotPushed(ProcesarComprobanteJob::class);
     });
 });

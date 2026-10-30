@@ -509,6 +509,15 @@ El comportamiento es el siguiente:
 - Solo almacenamos los desenlaces de negocio. Ante una respuesta `5xx`, `401`,
   `403` o `429`, la clave queda liberada para que puedas reintentar sin
   obstáculos.
+- Hay una excepción importante: si la petición original **ya había registrado
+  el comprobante** cuando falló (por ejemplo, el SRI dejó de responder y
+  recibiste un `5xx`, o se cortó la conexión), el reintento con la misma clave
+  **no crea un comprobante nuevo**. Recibirás el comprobante original con su
+  estado actual, con la cabecera `Idempotency-Replayed: true`: código `202` si
+  sigue en proceso (nuestro servicio retoma su emisión con la misma clave de
+  acceso) o `200` si ya tiene un estado final. El cuerpo es el mismo de la
+  consulta `GET /api/v1/comprobantes/{id}`, no el de la emisión síncrona.
+  Así evitas dos comprobantes con el mismo secuencial.
 
 ---
 
