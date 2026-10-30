@@ -34,7 +34,9 @@ class ListarComprobantesController extends Controller
                 $request->filled('estado'),
                 fn ($query) => $query->where('estado', $request->string('estado')->toString()),
             )
-            ->latest()
+            // por id y no por created_at: lo cubren los índices
+            // (contribuyente_id[, estado], id) sin ordenar en memoria
+            ->latest('id')
             ->paginate(25);
 
         return ComprobanteResource::collection($comprobantes);
