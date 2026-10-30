@@ -207,7 +207,8 @@ return [
             'maxJobs' => 0,
             'memory' => 128,
             'tries' => 1,
-            'timeout' => 60,
+            // por debajo de queue.connections.redis.retry_after (180 s)
+            'timeout' => 150,
             'nice' => 0,
         ],
     ],

@@ -2,6 +2,7 @@
 
 namespace App\Sri\Registro;
 
+use App\Jobs\ReconsultarAutorizacionJob;
 use App\Models\Comprobante;
 use App\Models\Contribuyente;
 use App\Models\WebhookEndpoint;
@@ -10,13 +11,15 @@ use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\EventoWebhook;
 use App\Sri\Exceptions\EmisionFallida;
 use App\Sri\Pipeline\EmisionEnCurso;
+use App\Sri\Respuestas\RespuestaAutorizacion;
 use App\Sri\ValueObjects\ClaveAcceso;
 use Illuminate\Support\Facades\Storage;
 
 /**
  * Persistencia del ciclo de vida de una emisión: se crea pendiente, y se
  * completa o falla según el resultado del pipeline. Lo comparten el flujo
- * síncrono (controller) y el asíncrono (job).
+ * síncrono (controller) y el asíncrono (job). Un comprobante que queda
+ * RECIBIDO se resuelve después, con la reconsulta en segundo plano.
  */
 class RegistroDeEmision
 {
@@ -73,18 +76,10 @@ class RegistroDeEmision
 
     public function completar(Comprobante $registro, EmisionEnCurso $emision): Comprobante
     {
-        $claveAcceso = (string) $emision->claveAcceso();
-
-        $xmlPath = "comprobantes/{$claveAcceso}.xml";
-        Storage::put($xmlPath, $emision->xmlFirmado());
-
         $registro->update([
-            'estado' => EstadoComprobante::Autorizado,
-            'clave_acceso' => $claveAcceso,
-            'numero_autorizacion' => $emision->autorizacion?->numeroAutorizacion,
-            'autorizado_en' => $emision->autorizacion?->fechaAutorizacion,
-            'mensajes' => array_map(strval(...), $emision->autorizacion->mensajes ?? []),
-            'xml_path' => $xmlPath,
+            'clave_acceso' => (string) $emision->claveAcceso(),
+            'xml_path' => $this->guardarXml($emision),
+            ...$this->datosDeAutorizacion($emision->autorizacion),
         ]);
 
         $this->publicarEventoDeEstado($registro);
@@ -92,15 +87,74 @@ class RegistroDeEmision
         return $registro;
     }
 
+    /**
+     * Un RECIBIDO queda pendiente de que el SRI lo resuelva (hasta 24 h,
+     * §5.12): su XML firmado ya está en el SRI, así que se guarda ahora
+     * para tenerlo cuando llegue la autorización, y se programa la
+     * reconsulta en segundo plano.
+     */
     public function fallar(Comprobante $registro, EmisionFallida $fallo, EmisionEnCurso $emision): Comprobante
     {
+        $estado = $this->estadoSegunEtapa($fallo->etapa);
+        $recibido = $estado === EstadoComprobante::Recibido;
+
         $registro->update([
-            'estado' => $this->estadoSegunEtapa($fallo->etapa),
+            'estado' => $estado,
             'clave_acceso' => $emision->claveAcceso?->value,
             'mensajes' => [$fallo->getMessage(), ...array_map(strval(...), $fallo->mensajes)],
+            ...($recibido ? ['xml_path' => $this->guardarXml($emision)] : []),
         ]);
 
+        if ($recibido) {
+            ReconsultarAutorizacionJob::programar($registro);
+        }
+
         $this->publicarEventoDeEstado($registro);
+
+        return $registro;
+    }
+
+    /**
+     * Resuelve un comprobante RECIBIDO con la respuesta que el SRI dio en
+     * una reconsulta posterior (no EN PROCESO): autorizado o no autorizado.
+     */
+    public function resolverAutorizacion(Comprobante $registro, RespuestaAutorizacion $respuesta): Comprobante
+    {
+        if ($respuesta->autorizado()) {
+            $registro->update($this->datosDeAutorizacion($respuesta));
+        } else {
+            $fallo = EmisionFallida::comprobanteNoAutorizado($respuesta);
+
+            $registro->update([
+                'estado' => EstadoComprobante::NoAutorizado,
+                'mensajes' => [$fallo->getMessage(), ...array_map(strval(...), $fallo->mensajes)],
+            ]);
+        }
+
+        $this->publicarEventoDeEstado($registro);
+
+        return $registro;
+    }
+
+    /**
+     * La reconsulta agotó su ventana sin que el SRI resolviera: el
+     * comprobante sigue RECIBIDO (el SRI lo tiene; no es un fallo), con la
+     * indicación de verificarlo por la clave de acceso.
+     */
+    public function agotarReconsulta(Comprobante $registro): Comprobante
+    {
+        if ($registro->estado !== EstadoComprobante::Recibido) {
+            return $registro;
+        }
+
+        $horas = ReconsultarAutorizacionJob::ventanaHoras();
+
+        $registro->update([
+            'mensajes' => [
+                ...($registro->mensajes ?? []),
+                "El SRI no resolvió la autorización en {$horas} h; verifique el comprobante con su clave de acceso en el portal del SRI.",
+            ],
+        ]);
 
         return $registro;
     }
@@ -119,6 +173,27 @@ class RegistroDeEmision
         $this->publicarEventoDeEstado($registro);
 
         return $registro;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function datosDeAutorizacion(?RespuestaAutorizacion $autorizacion): array
+    {
+        return [
+            'estado' => EstadoComprobante::Autorizado,
+            'numero_autorizacion' => $autorizacion?->numeroAutorizacion,
+            'autorizado_en' => $autorizacion?->fechaAutorizacion,
+            'mensajes' => array_map(strval(...), $autorizacion->mensajes ?? []),
+        ];
+    }
+
+    private function guardarXml(EmisionEnCurso $emision): string
+    {
+        $xmlPath = "comprobantes/{$emision->claveAcceso()}.xml";
+        Storage::put($xmlPath, $emision->xmlFirmado());
+
+        return $xmlPath;
     }
 
     /**

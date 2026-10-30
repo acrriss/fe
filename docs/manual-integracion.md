@@ -389,7 +389,10 @@ distinta:
 
 El campo `etapa` te indica en qué punto del proceso se produjo el fallo, y puede
 tomar los valores `firma`, `recepcion`, `autorizacion` o
-`autorizacion_pendiente`. **Guarda siempre el `id` que viene en la respuesta**:
+`autorizacion_pendiente`. Este último no es un rechazo: el SRI ya recibió el
+comprobante y solo falta que lo autorice. El comprobante queda en estado
+`recibido`, y nuestro servicio sigue consultando al SRI por ti hasta tener el
+resultado; no lo reintentes con otro secuencial. **Guarda siempre el `id` que viene en la respuesta**:
 el registro del comprobante existe en nuestro sistema aunque la emisión haya
 fracasado, y ese identificador es precisamente lo que necesitarás para
 reintentarlo.
@@ -470,7 +473,7 @@ primero.
 |---|---|---|
 | `pendiente` | No | El comprobante quedó registrado, pero todavía no se ha procesado. |
 | `firmado` | No | El XML ya está firmado, pero aún no se ha enviado al SRI. |
-| `recibido` | No | El SRI lo recibió correctamente; falta que resuelva la autorización. |
+| `recibido` | No | El SRI lo recibió correctamente, pero todavía no resuelve la autorización (puede tardar hasta 24 horas). Nuestro servicio sigue consultando en segundo plano y te avisa con el webhook `comprobante.autorizado` o `comprobante.no_autorizado`; no hace falta reintentarlo. |
 | `autorizado` | **Sí** | Todo salió bien. El comprobante tiene número de autorización y puedes descargar su RIDE. |
 | `devuelto` | **Sí** | El SRI lo rechazó en la etapa de recepción. Corresponde corregirlo y reintentar. |
 | `no_autorizado` | **Sí** | El SRI lo rechazó en la etapa de autorización. Corresponde corregirlo y reintentar. |

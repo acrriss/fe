@@ -24,6 +24,10 @@ final class FakeSriGateway implements SriGateway
 
     private bool $rechazar = false;
 
+    private bool $enProcesamiento = false;
+
+    public int $consultasDeAutorizacion = 0;
+
     public function devolverComprobantes(): self
     {
         $this->devolver = true;
@@ -39,6 +43,16 @@ final class FakeSriGateway implements SriGateway
     }
 
     /**
+     * El SRI recibe pero aún no resuelve la autorización (PPR, §5.12).
+     */
+    public function dejarEnProcesamiento(): self
+    {
+        $this->enProcesamiento = true;
+
+        return $this;
+    }
+
+    /**
      * Vuelve a autorizar (p. ej. tras simular un rechazo, para probar el
      * reintento del comprobante corregido).
      */
@@ -46,6 +60,7 @@ final class FakeSriGateway implements SriGateway
     {
         $this->rechazar = false;
         $this->devolver = false;
+        $this->enProcesamiento = false;
 
         return $this;
     }
@@ -66,6 +81,11 @@ final class FakeSriGateway implements SriGateway
     public function autorizar(ClaveAcceso $claveAcceso, Ambiente $ambiente): RespuestaAutorizacion
     {
         $this->claveConsultada = $claveAcceso;
+        $this->consultasDeAutorizacion++;
+
+        if ($this->enProcesamiento) {
+            return new RespuestaAutorizacion('EN PROCESO');
+        }
 
         if ($this->rechazar) {
             return new RespuestaAutorizacion('NO AUTORIZADO', mensajes: [

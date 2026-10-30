@@ -46,7 +46,7 @@ final class EmisionFallida extends RuntimeException
     public static function sinRespuestaDeAutorizacion(int $intentos): self
     {
         return new self(
-            "El SRI no resolvió la autorización tras {$intentos} intentos; consulte más tarde con la clave de acceso.",
+            "El SRI no resolvió la autorización tras {$intentos} intentos; el servicio seguirá consultándola en segundo plano y notificará el resultado.",
             'autorizacion_pendiente',
         );
     }

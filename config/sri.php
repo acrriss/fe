@@ -60,6 +60,18 @@ return [
     'autorizacion' => [
         'intentos' => env('SRI_AUTORIZACION_INTENTOS', 5),
         'espera_ms' => env('SRI_AUTORIZACION_ESPERA_MS', 2000),
+
+        // Reconsulta de los comprobantes que quedaron RECIBIDOS: el SRI
+        // tiene hasta 24 h para resolverlos (§5.12, §7.5). Se consulta en
+        // segundo plano con estas esperas (s); la última se repite hasta
+        // agotar la ventana.
+        'reconsulta' => [
+            'esperas' => [30, 60, 120, 300, 600, 1800, 3600],
+            'ventana_horas' => env('SRI_RECONSULTA_VENTANA_HORAS', 24),
+            // el reconciliador solo reencola los recibidos con esta antigüedad
+            // mínima (min), para no competir con la reconsulta en curso
+            'reconciliar_tras_minutos' => env('SRI_RECONSULTA_RECONCILIAR_TRAS_MINUTOS', 15),
+        ],
     ],
 
     /*

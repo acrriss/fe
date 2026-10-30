@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Comprobante;
 use App\Sri\Data\ComprobanteData;
+use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Exceptions\EmisionFallida;
 use App\Sri\Pipeline\EmisionEnCurso;
 use App\Sri\Pipeline\EmitirComprobante;
@@ -12,6 +13,7 @@ use App\Sri\ValueObjects\ClaveAcceso;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Throwable;
 
 /**
@@ -21,6 +23,11 @@ use Throwable;
  * El certificado de firma NO viaja en el job: se lee del contribuyente
  * dueño del registro al momento de procesar. El payload va cifrado de
  * todos modos (ShouldBeEncrypted) por contener datos del comprobante.
+ *
+ * Una emisión nunca corre dos veces a la vez (bloqueo por comprobante,
+ * compartido con la reconsulta) y una entrega duplicada de la cola sobre
+ * un registro que ya no está pendiente no hace nada: enviar dos veces la
+ * misma clave al SRI produce resultados contradictorios.
  */
 class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
 {
@@ -47,6 +54,10 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(EmitirComprobante $pipeline, RegistroDeEmision $registro): void
     {
+        if ($this->registro->refresh()->estado !== EstadoComprobante::Pendiente) {
+            return;
+        }
+
         $contribuyente = $this->registro->contribuyente
             ?? throw new \RuntimeException('El registro no tiene contribuyente asociado.');
 
@@ -74,9 +85,34 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
      */
     public function failed(?Throwable $excepcion): void
     {
+        // otra entrega del mismo job pudo resolverlo: no pisar su resultado
+        if ($this->registro->refresh()->estado !== EstadoComprobante::Pendiente) {
+            return;
+        }
+
         app(RegistroDeEmision::class)->fallarPorErrorTecnico(
             $this->registro,
             'La emisión falló por un error técnico; reintente más tarde.',
         );
+    }
+
+    /**
+     * @return array<int, object>
+     */
+    public function middleware(): array
+    {
+        return [self::bloqueo($this->registro)->releaseAfter(15)];
+    }
+
+    /**
+     * Bloqueo de la emisión de un comprobante, compartido por todos los
+     * jobs que hablan con el SRI sobre él. Caduca por encima del timeout
+     * del job más largo, por si un worker muere sin liberarlo.
+     */
+    public static function bloqueo(Comprobante $registro): WithoutOverlapping
+    {
+        return new WithoutOverlapping("emision:{$registro->uuid}")
+            ->shared()
+            ->expireAfter(180);
     }
 }

@@ -1345,6 +1345,11 @@ components:
         estado:
           type: string
           enum: [pendiente, firmado, recibido, autorizado, devuelto, no_autorizado, fallido]
+          description: >
+            `recibido`: el SRI lo recibió pero aún no resuelve la autorización
+            (hasta 24 h, ficha §5.12). El servicio la sigue consultando en
+            segundo plano y publica `comprobante.autorizado` o
+            `comprobante.no_autorizado` al resolverse; no requiere reintento.
         estadoFinal:
           type: boolean
           description: Si es falso, conviene volver a consultar más tarde.
@@ -1401,7 +1406,10 @@ components:
         etapa:
           type: string
           enum: [firma, recepcion, autorizacion, autorizacion_pendiente]
-          description: Etapa del pipeline donde falló.
+          description: >
+            Etapa del pipeline donde falló. `autorizacion_pendiente` no es un
+            rechazo: el comprobante queda `recibido` y el servicio sigue
+            consultando su autorización en segundo plano.
         error: { type: string, description: Mensaje legible del fallo. }
         mensajes:
           type: array

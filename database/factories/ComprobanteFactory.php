@@ -58,4 +58,16 @@ class ComprobanteFactory extends Factory
             ];
         });
     }
+
+    /**
+     * Recibido por el SRI y a la espera de su autorización (§5.12).
+     */
+    public function recibido(): static
+    {
+        return $this->autorizado()->state([
+            'estado' => EstadoComprobante::Recibido,
+            'numero_autorizacion' => null,
+            'autorizado_en' => null,
+        ]);
+    }
 }
