@@ -32,17 +32,9 @@ trait ProcesaEmisiones
         ?ClaveAcceso $claveAcceso = null,
     ): JsonResponse {
         if ($request->boolean('async')) {
-            /** @var array<string, mixed> $payloadComprobante */
-            $payloadComprobante = (array) $request->validated('comprobante');
-
-            // La clave viaja al job para que emita con LA MISMA que ya se
-            // respondió al cliente; el job la valida contra el payload.
-            ProcesarComprobanteJob::dispatch(
-                $registro,
-                $comprobante::class,
-                $payloadComprobante,
-                $claveAcceso?->value,
-            );
+            // El job lee del registro el payload (cifrado) y LA MISMA clave
+            // que ya se respondió al cliente; la valida contra el payload.
+            ProcesarComprobanteJob::dispatch($registro);
 
             return (new ComprobanteResource($registro))
                 ->response()

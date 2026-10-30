@@ -68,10 +68,23 @@ return [
         'reconsulta' => [
             'esperas' => [30, 60, 120, 300, 600, 1800, 3600],
             'ventana_horas' => env('SRI_RECONSULTA_VENTANA_HORAS', 24),
-            // el reconciliador solo reencola los recibidos con esta antigüedad
-            // mínima (min), para no competir con la reconsulta en curso
-            'reconciliar_tras_minutos' => env('SRI_RECONSULTA_RECONCILIAR_TRAS_MINUTOS', 15),
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Reconciliación: la BD es la fuente de verdad, la cola solo transporte
+    |--------------------------------------------------------------------------
+    |
+    | comprobantes:reconciliar reencola las emisiones que llevan más de estos
+    | minutos sin avanzar (job perdido, worker muerto, Redis reiniciado). El
+    | margen evita competir con un job que aún está vivo en la cola.
+    |
+    */
+
+    'reconciliacion' => [
+        'pendientes_tras_minutos' => env('SRI_RECONCILIAR_PENDIENTES_TRAS_MINUTOS', 15),
+        'recibidos_tras_minutos' => env('SRI_RECONCILIAR_RECIBIDOS_TRAS_MINUTOS', 15),
     ],
 
     /*

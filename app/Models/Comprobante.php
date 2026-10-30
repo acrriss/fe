@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $external_id id del comprobante en el sistema origen
  * @property array<array-key, mixed>|null $metadata
  * @property array<array-key, mixed>|null $presentacion lo que el RIDE imprime y el XML no lleva
+ * @property array<string, mixed>|null $payload payload validado del comprobante (cifrado), solo mientras está pendiente
  * @property Carbon|null $emitido_en
  * @property int|null $contribuyente_id
  * @property-read Contribuyente|null $contribuyente
@@ -45,6 +46,13 @@ class Comprobante extends Model
     use HasUuids;
 
     protected $guarded = [];
+
+    /**
+     * El payload es un insumo interno de la emisión: nunca se serializa.
+     *
+     * @var list<string>
+     */
+    protected $hidden = ['payload'];
 
     /**
      * El id autoincremental nunca se expone: la API identifica el recurso
@@ -78,6 +86,7 @@ class Comprobante extends Model
     {
         return [
             'tipo' => TipoComprobante::class,
+            'payload' => 'encrypted:array',
             'estado' => EstadoComprobante::class,
             'ambiente' => Ambiente::class,
             'importe_total' => 'decimal:2',

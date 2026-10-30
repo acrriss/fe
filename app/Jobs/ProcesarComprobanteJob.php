@@ -3,7 +3,6 @@
 namespace App\Jobs;
 
 use App\Models\Comprobante;
-use App\Sri\Data\ComprobanteData;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Exceptions\EmisionFallida;
 use App\Sri\Pipeline\EmisionEnCurso;
@@ -11,6 +10,7 @@ use App\Sri\Pipeline\EmitirComprobante;
 use App\Sri\Registro\RegistroDeEmision;
 use App\Sri\ValueObjects\ClaveAcceso;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -20,16 +20,20 @@ use Throwable;
  * Emisión asíncrona: ejecuta el MISMO pipeline que el endpoint síncrono y
  * persiste el resultado en el registro.
  *
- * El certificado de firma NO viaja en el job: se lee del contribuyente
- * dueño del registro al momento de procesar. El payload va cifrado de
- * todos modos (ShouldBeEncrypted) por contener datos del comprobante.
+ * Ni el certificado de firma ni el payload viajan en el job: se leen del
+ * registro al procesar (el payload, cifrado en la BD, y la clave de acceso
+ * ya respondida al cliente). Así la cola es solo transporte y una emisión
+ * perdida se retoma desde la BD (comprobantes:reconciliar). El job va
+ * cifrado de todos modos (ShouldBeEncrypted).
+ *
+ * Es único por comprobante: reencolarlo mientras siga vivo no lo duplica.
  *
  * Una emisión nunca corre dos veces a la vez (bloqueo por comprobante,
  * compartido con la reconsulta) y una entrega duplicada de la cola sobre
  * un registro que ya no está pendiente no hace nada: enviar dos veces la
  * misma clave al SRI produce resultados contradictorios.
  */
-class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
+class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
@@ -40,17 +44,7 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
 
     public int $timeout = 120;
 
-    /**
-     * @param  class-string<ComprobanteData>  $dataClass
-     * @param  array<string, mixed>  $payloadComprobante
-     * @param  string|null  $claveAcceso  clave a reutilizar (reintentos, §5.10)
-     */
-    public function __construct(
-        public Comprobante $registro,
-        public string $dataClass,
-        public array $payloadComprobante,
-        public ?string $claveAcceso = null,
-    ) {}
+    public function __construct(public Comprobante $registro) {}
 
     public function handle(EmitirComprobante $pipeline, RegistroDeEmision $registro): void
     {
@@ -61,14 +55,18 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
         $contribuyente = $this->registro->contribuyente
             ?? throw new \RuntimeException('El registro no tiene contribuyente asociado.');
 
+        $payload = $this->registro->payload
+            ?? throw new \RuntimeException('El registro pendiente no conserva el payload del comprobante.');
+
         $emision = new EmisionEnCurso(
-            comprobante: $this->dataClass::from($this->payloadComprobante),
+            comprobante: $this->registro->tipo->dataClass()::from($payload),
             certificado: $contribuyente->certificadoFirma(),
             leyendas: $contribuyente->leyendasEmisor(),
         );
 
-        if ($this->claveAcceso !== null) {
-            $emision->claveAcceso = ClaveAcceso::fromString($this->claveAcceso);
+        // §5.10: la misma clave que ya se entregó (o la del intento previo)
+        if ($this->registro->clave_acceso !== null) {
+            $emision->claveAcceso = ClaveAcceso::fromString($this->registro->clave_acceso);
         }
 
         try {
@@ -94,6 +92,20 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldQueue
             $this->registro,
             'La emisión falló por un error técnico; reintente más tarde.',
         );
+    }
+
+    public function uniqueId(): string
+    {
+        return $this->registro->uuid;
+    }
+
+    /**
+     * Holgura sobre la vida máxima del job (3 intentos con backoff): si se
+     * perdiera, el candado caduca y el reconciliador puede reencolarlo.
+     */
+    public function uniqueFor(): int
+    {
+        return 3600;
     }
 
     /**

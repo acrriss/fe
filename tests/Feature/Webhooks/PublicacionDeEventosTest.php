@@ -8,7 +8,6 @@ use App\Models\WebhookEndpoint;
 use App\Models\WebhookEntrega;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
-use App\Sri\Data\Factura\FacturaData;
 use App\Sri\Enums\EventoWebhook;
 use App\Sri\Firma\FakeXmlSigner;
 use App\Sri\Gateways\FakeSriGateway;
@@ -85,11 +84,7 @@ describe('publicación en el ciclo de emisión (§11)', function () {
         WebhookEndpoint::factory()->deContribuyente($contribuyente)->create();
         $registro = Comprobante::factory()->create(['contribuyente_id' => $contribuyente->id]);
 
-        new ProcesarComprobanteJob(
-            registro: $registro,
-            dataClass: FacturaData::class,
-            payloadComprobante: payload_comprobante('factura'),
-        )->failed(new RuntimeException('SRI caído'));
+        new ProcesarComprobanteJob($registro)->failed(new RuntimeException('SRI caído'));
 
         expect(WebhookEntrega::first()->evento)->toBe('comprobante.fallido')
             ->and(WebhookEntrega::first()->payload['datos']['estado'])->toBe('fallido');

@@ -28,10 +28,16 @@ class RegistroDeEmision
      * completar el pipeline: así el 202 de la emisión asíncrona ya la
      * lleva, y el job la reutiliza en vez de sortear otra.
      *
+     * El payload validado se guarda cifrado mientras la emisión esté
+     * pendiente: si se interrumpe, se retoma desde aquí (la cola es solo
+     * transporte).
+     *
+     * @param  array<string, mixed>  $payload
      * @param  array<array-key, mixed>|null  $metadata
      */
     public function crear(
         ComprobanteData $comprobante,
+        array $payload,
         Contribuyente $contribuyente,
         ClaveAcceso $claveAcceso,
         ?string $externalId = null,
@@ -51,6 +57,7 @@ class RegistroDeEmision
             'external_id' => $externalId,
             'metadata' => $metadata,
             'presentacion' => $comprobante->presentacion(),
+            'payload' => $payload,
         ]);
     }
 
@@ -59,8 +66,10 @@ class RegistroDeEmision
      * pendiente, limpia los mensajes del intento anterior y refresca los
      * datos denormalizados con el payload corregido. La clave de acceso
      * se conserva: el SRI exige reutilizarla.
+     *
+     * @param  array<string, mixed>  $payload
      */
-    public function reintentar(Comprobante $registro, ComprobanteData $comprobante): Comprobante
+    public function reintentar(Comprobante $registro, ComprobanteData $comprobante, array $payload): Comprobante
     {
         $registro->update([
             'estado' => EstadoComprobante::Pendiente,
@@ -69,6 +78,7 @@ class RegistroDeEmision
             'importe_total' => $comprobante->importeTotal(),
             'emitido_en' => $comprobante->fechaEmision()->toDateString(),
             'presentacion' => $comprobante->presentacion(),
+            'payload' => $payload,
         ]);
 
         return $registro;
@@ -79,6 +89,7 @@ class RegistroDeEmision
         $registro->update([
             'clave_acceso' => (string) $emision->claveAcceso(),
             'xml_path' => $this->guardarXml($emision),
+            'payload' => null,
             ...$this->datosDeAutorizacion($emision->autorizacion),
         ]);
 
@@ -102,6 +113,7 @@ class RegistroDeEmision
             'estado' => $estado,
             'clave_acceso' => $emision->claveAcceso?->value,
             'mensajes' => [$fallo->getMessage(), ...array_map(strval(...), $fallo->mensajes)],
+            'payload' => null,
             ...($recibido ? ['xml_path' => $this->guardarXml($emision)] : []),
         ]);
 
@@ -168,6 +180,7 @@ class RegistroDeEmision
         $registro->update([
             'estado' => EstadoComprobante::Fallido,
             'mensajes' => [$mensaje],
+            'payload' => null,
         ]);
 
         $this->publicarEventoDeEstado($registro);

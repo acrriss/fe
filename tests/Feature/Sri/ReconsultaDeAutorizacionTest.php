@@ -9,7 +9,6 @@ use App\Models\WebhookEndpoint;
 use App\Models\WebhookEntrega;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
-use App\Sri\Data\Factura\FacturaData;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Firma\FakeXmlSigner;
 use App\Sri\Gateways\FakeSriGateway;
@@ -33,19 +32,6 @@ beforeEach(function () {
     Storage::fake();
     Queue::fake();
 });
-
-/**
- * Comprobante RECIBIDO con su XML firmado ya guardado, como lo deja la
- * emisión cuando el SRI no alcanzó a resolver.
- */
-function comprobante_recibido(array $atributos = []): Comprobante
-{
-    $registro = Comprobante::factory()->recibido()->create($atributos);
-    Storage::put($path = "comprobantes/{$registro->clave_acceso}.xml", '<factura>firmada</factura>');
-    $registro->update(['xml_path' => $path]);
-
-    return $registro;
-}
 
 function reconsultar(Comprobante $registro): ReconsultarAutorizacionJob
 {
@@ -79,15 +65,9 @@ describe('la emisión deja programada la reconsulta', function () {
 
     it('el flujo asíncrono también la programa', function () {
         $this->gateway->dejarEnProcesamiento();
-        $registro = Comprobante::factory()
-            ->for(Contribuyente::factory()->conCertificado(), 'contribuyente')
-            ->create();
+        $registro = registro_pendiente();
 
-        new ProcesarComprobanteJob(
-            registro: $registro,
-            dataClass: FacturaData::class,
-            payloadComprobante: payload_comprobante('factura'),
-        )->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
+        new ProcesarComprobanteJob($registro)->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
 
         expect($registro->refresh()->estado)->toBe(EstadoComprobante::Recibido);
         Queue::assertPushed(ReconsultarAutorizacionJob::class, 1);
@@ -192,45 +172,13 @@ describe('la reconsulta', function () {
 
         $reconsulta = new ReconsultarAutorizacionJob($registro);
         $bloqueoReconsulta = $reconsulta->middleware()[0];
-        $bloqueoEmision = new ProcesarComprobanteJob($registro, FacturaData::class, [])->middleware()[0];
+        $bloqueoEmision = new ProcesarComprobanteJob($registro)->middleware()[0];
 
         expect($reconsulta->uniqueId())->toBe($registro->uuid)
             ->and($bloqueoReconsulta->key)->toBe("emision:{$registro->uuid}")
             ->and($bloqueoReconsulta->key)->toBe($bloqueoEmision->key)
             ->and($bloqueoReconsulta->shareKey)->toBeTrue()
             ->and($bloqueoEmision->shareKey)->toBeTrue();
-    });
-});
-
-describe('el reconciliador', function () {
-    it('reencola los RECIBIDOS dentro de la ventana que ya no son recientes', function () {
-        $sinResolver = comprobante_recibido();
-        $this->travel(20)->minutes();
-        comprobante_recibido(); // reciente: su reconsulta original sigue en curso
-        Comprobante::factory()->autorizado()->create();
-
-        $this->artisan('comprobantes:reconsultar-recibidos')->assertSuccessful();
-
-        Queue::assertPushed(ReconsultarAutorizacionJob::class, 1);
-        Queue::assertPushed(
-            ReconsultarAutorizacionJob::class,
-            fn (ReconsultarAutorizacionJob $job): bool => $job->registro->is($sinResolver),
-        );
-    });
-
-    it('ignora los RECIBIDOS cuya ventana de 24 h ya se agotó', function () {
-        comprobante_recibido();
-        $this->travel(25)->hours();
-
-        $this->artisan('comprobantes:reconsultar-recibidos')->assertSuccessful();
-
-        Queue::assertNotPushed(ReconsultarAutorizacionJob::class);
-    });
-
-    it('está programado cada 15 minutos', function () {
-        $this->artisan('schedule:list')
-            ->expectsOutputToContain('comprobantes:reconsultar-recibidos')
-            ->assertSuccessful();
     });
 });
 
@@ -241,11 +189,7 @@ describe('entregas duplicadas de la emisión asíncrona', function () {
             ->autorizado()
             ->create();
 
-        new ProcesarComprobanteJob(
-            registro: $registro,
-            dataClass: FacturaData::class,
-            payloadComprobante: payload_comprobante('factura'),
-        )->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
+        new ProcesarComprobanteJob($registro)->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
 
         expect($this->gateway->xmlRecibido)->toBeNull()
             ->and($registro->refresh()->estado)->toBe(EstadoComprobante::Autorizado);
@@ -254,7 +198,7 @@ describe('entregas duplicadas de la emisión asíncrona', function () {
     it('failed() no pisa el resultado que otra entrega ya registró', function () {
         $registro = Comprobante::factory()->autorizado()->create();
 
-        new ProcesarComprobanteJob($registro, FacturaData::class, [])
+        new ProcesarComprobanteJob($registro)
             ->failed(new RuntimeException('timeout'));
 
         expect($registro->refresh()->estado)->toBe(EstadoComprobante::Autorizado);

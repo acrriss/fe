@@ -2,10 +2,8 @@
 
 use App\Jobs\ProcesarComprobanteJob;
 use App\Models\Comprobante;
-use App\Models\Contribuyente;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
-use App\Sri\Data\Factura\FacturaData;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Firma\FakeXmlSigner;
 use App\Sri\Gateways\FakeSriGateway;
@@ -22,16 +20,6 @@ beforeEach(function () {
     config()->set('sri.autorizacion.espera_ms', 0);
     Storage::fake();
 });
-
-/**
- * Registro pendiente perteneciente a un contribuyente con certificado.
- */
-function registro_pendiente(): Comprobante
-{
-    return Comprobante::factory()
-        ->for(Contribuyente::factory()->conCertificado(), 'contribuyente')
-        ->create();
-}
 
 /**
  * El job que la emisión asíncrona acaba de encolar, para ejecutarlo a mano
@@ -75,11 +63,7 @@ describe('emisión asíncrona', function () {
     it('el job lee el certificado del contribuyente y completa el registro', function () {
         $registro = registro_pendiente();
 
-        new ProcesarComprobanteJob(
-            registro: $registro,
-            dataClass: FacturaData::class,
-            payloadComprobante: payload_comprobante('factura'),
-        )->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
+        new ProcesarComprobanteJob($registro)->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
 
         $registro->refresh();
 
@@ -96,11 +80,7 @@ describe('emisión asíncrona', function () {
         $this->gateway->devolverComprobantes();
         $registro = registro_pendiente();
 
-        new ProcesarComprobanteJob(
-            registro: $registro,
-            dataClass: FacturaData::class,
-            payloadComprobante: payload_comprobante('factura'),
-        )->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
+        new ProcesarComprobanteJob($registro)->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
 
         $registro->refresh();
 
@@ -112,11 +92,7 @@ describe('emisión asíncrona', function () {
     it('failed() marca el registro como fallido ante errores técnicos', function () {
         $registro = registro_pendiente();
 
-        new ProcesarComprobanteJob(
-            registro: $registro,
-            dataClass: FacturaData::class,
-            payloadComprobante: payload_comprobante('factura'),
-        )->failed(new RuntimeException('SRI caído'));
+        new ProcesarComprobanteJob($registro)->failed(new RuntimeException('SRI caído'));
 
         expect($registro->refresh()->estado)->toBe(EstadoComprobante::Fallido);
     });
@@ -258,7 +234,7 @@ describe('la clave de acceso se entrega al encolar', function () {
         $clave = $respuesta->json('data.claveAcceso');
         $job = procesar_job_encolado();
 
-        expect($job->claveAcceso)->toBe($clave);
+        expect($job->registro->clave_acceso)->toBe($clave);
 
         $job->handle(app(EmitirComprobante::class), app(RegistroDeEmision::class));
         $primera = Comprobante::where('uuid', $respuesta->json('data.id'))->first()->clave_acceso;

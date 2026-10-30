@@ -471,7 +471,7 @@ primero.
 
 | Estado | ¿Es final? | Qué significa |
 |---|---|---|
-| `pendiente` | No | El comprobante quedó registrado, pero todavía no se ha procesado. |
+| `pendiente` | No | El comprobante quedó registrado, pero todavía no se ha procesado. Si el procesamiento se interrumpe por un fallo de nuestra infraestructura, el servicio lo retoma automáticamente con la misma clave de acceso. |
 | `firmado` | No | El XML ya está firmado, pero aún no se ha enviado al SRI. |
 | `recibido` | No | El SRI lo recibió correctamente, pero todavía no resuelve la autorización (puede tardar hasta 24 horas). Nuestro servicio sigue consultando en segundo plano y te avisa con el webhook `comprobante.autorizado` o `comprobante.no_autorizado`; no hace falta reintentarlo. |
 | `autorizado` | **Sí** | Todo salió bien. El comprobante tiene número de autorización y puedes descargar su RIDE. |

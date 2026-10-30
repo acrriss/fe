@@ -123,6 +123,35 @@ function contribuyente_gestionado(Partner $partner, array $atributos = []): Cont
 }
 
 /**
+ * Registro pendiente de un contribuyente con certificado, con el payload
+ * (cifrado) que la emisión asíncrona lee del registro.
+ */
+function registro_pendiente(string $tipo = 'factura'): Comprobante
+{
+    return Comprobante::factory()
+        ->for(Contribuyente::factory()->conCertificado(), 'contribuyente')
+        ->create([
+            'tipo' => TipoComprobante::fromRootElement($tipo),
+            'payload' => payload_comprobante($tipo),
+        ]);
+}
+
+/**
+ * Comprobante RECIBIDO con su XML firmado ya guardado, como lo deja la
+ * emisión cuando el SRI no alcanzó a resolver (requiere Storage::fake()).
+ *
+ * @param  array<string, mixed>  $atributos
+ */
+function comprobante_recibido(array $atributos = []): Comprobante
+{
+    $registro = Comprobante::factory()->recibido()->create($atributos);
+    Storage::put($path = "comprobantes/{$registro->clave_acceso}.xml", '<factura>firmada</factura>');
+    $registro->update(['xml_path' => $path]);
+
+    return $registro;
+}
+
+/**
  * Crea un comprobante autorizado del contribuyente dado cuyo XML firmado es
  * el del comprobante de prueba del tipo indicado (con la clave de acceso
  * del registro), ya guardado en el disco (requiere Storage::fake()). Base

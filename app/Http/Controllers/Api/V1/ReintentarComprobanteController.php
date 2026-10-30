@@ -57,7 +57,7 @@ class ReintentarComprobanteController extends Controller
             ]);
         }
 
-        $registro = $registroDeEmision->reintentar($comprobante, $comprobanteData);
+        $registro = $registroDeEmision->reintentar($comprobante, $comprobanteData, $request->payloadComprobante());
 
         // §5.10: se reutiliza la clave del intento anterior si existe
         // (una emisión fallida antes de generar clave simplemente recibe una nueva)

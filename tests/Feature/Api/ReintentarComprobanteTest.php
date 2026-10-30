@@ -113,8 +113,12 @@ it('reintenta en modo asíncrono transportando la clave original', function () {
 
     Queue::assertPushed(
         ProcesarComprobanteJob::class,
-        fn (ProcesarComprobanteJob $job): bool => $job->claveAcceso === $registro->clave_acceso,
+        fn (ProcesarComprobanteJob $job): bool => $job->registro->is($registro)
+            && $job->registro->clave_acceso === $registro->clave_acceso,
     );
+
+    // el job leerá del registro el payload corregido, no el del intento previo
+    expect($registro->refresh()->payload)->toBe(payload_comprobante('factura'));
 });
 
 it('un registro fallido sin clave simplemente recibe una nueva', function () {

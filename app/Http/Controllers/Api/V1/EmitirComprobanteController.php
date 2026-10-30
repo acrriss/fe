@@ -45,6 +45,7 @@ class EmitirComprobanteController extends Controller
 
         $registro = $registroDeEmision->crear(
             $comprobante,
+            $request->payloadComprobante(),
             $contribuyente,
             $claveAcceso,
             $request->externalId(),

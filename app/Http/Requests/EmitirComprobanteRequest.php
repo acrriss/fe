@@ -131,6 +131,24 @@ class EmitirComprobanteRequest extends FormRequest
     }
 
     /**
+     * Subárbol `comprobante` validado, tal como lo envió el integrador: se
+     * persiste (cifrado) para poder retomar la emisión si se interrumpe.
+     *
+     * @return array<string, mixed>
+     */
+    public function payloadComprobante(): array
+    {
+        $payload = $this->validated('comprobante');
+
+        if (! is_array($payload)) {
+            return [];
+        }
+
+        /** @var array<string, mixed> $payload */
+        return $payload;
+    }
+
+    /**
      * Construye el DTO tipado. Cualquier violación del contrato (campo
      * faltante, enum desconocido, fecha malformada, RUC inválido…) se
      * reporta como error de validación 422, nunca como error 500.
