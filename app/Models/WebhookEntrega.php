@@ -4,8 +4,10 @@ namespace App\Models;
 
 use App\Sri\Enums\EstadoEntregaWebhook;
 use Database\Factories\WebhookEntregaFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -14,6 +16,10 @@ use Illuminate\Support\Carbon;
  * Entrega de un evento a un endpoint de webhook: registro consultable del
  * resultado de cada notificación (§11). El job de envío la actualiza en
  * cada intento.
+ *
+ * Se conserva sri.webhooks.retencion_dias (30 por defecto) y luego se poda
+ * (model:prune diario): es un registro de depuración, no un archivo. Los
+ * reintentos terminan en ~2,5 h, así que lo podado ya es final.
  *
  * @property int $id
  * @property string $uuid
@@ -33,6 +39,7 @@ class WebhookEntrega extends Model
     use HasFactory;
 
     use HasUuids;
+    use MassPrunable;
 
     protected $table = 'webhook_entregas';
 
@@ -52,6 +59,15 @@ class WebhookEntrega extends Model
     public function endpoint(): BelongsTo
     {
         return $this->belongsTo(WebhookEndpoint::class, 'webhook_endpoint_id');
+    }
+
+    /**
+     * @return Builder<static>
+     */
+    public function prunable(): Builder
+    {
+        return static::query()
+            ->where('created_at', '<', now()->subDays(config()->integer('sri.webhooks.retencion_dias', 30)));
     }
 
     /**

@@ -653,7 +653,8 @@ paths:
       description: >
         Listado paginado (25 por página, más recientes primero) del
         resultado de cada notificación: estado, intentos, código HTTP,
-        error y payload. Útil para depurar la integración.
+        error y payload. Útil para depurar la integración. Conserva las
+        entregas de los últimos 30 días.
       parameters:
         - name: id
           in: path

@@ -124,6 +124,8 @@ return [
     'webhooks' => [
         // timeout (s) de cada intento de entrega
         'timeout' => env('SRI_WEBHOOKS_TIMEOUT', 10),
+        // días que se conserva el registro de entregas antes de podarlo
+        'retencion_dias' => env('SRI_WEBHOOKS_RETENCION_DIAS', 30),
         // días antes del vencimiento del certificado en los que se publica
         // certificado.por_vencer (una vez por umbral, con el comando diario)
         'certificado_umbrales_dias' => [30, 7, 1],

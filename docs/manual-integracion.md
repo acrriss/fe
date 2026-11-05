@@ -863,7 +863,8 @@ Para auditar lo ocurrido tienes disponible
 `GET /api/v1/webhooks/{id}/entregas`, que devuelve cada intento con su `estado`,
 el número de `intentos`, el `codigoHttp` recibido, el `error` si lo hubo y el
 `payload` que se envió. Este endpoint es el primer lugar donde deberías mirar
-cuando tengas la sensación de que los webhooks no están llegando.
+cuando tengas la sensación de que los webhooks no están llegando. El registro
+conserva las entregas de los últimos 30 días; las más antiguas se eliminan.
 
 ---
 
