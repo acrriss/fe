@@ -30,7 +30,10 @@ class ReconsultarAutorizacionJob implements ShouldBeUnique, ShouldQueue
 
     public int $timeout = 60;
 
-    public function __construct(public Comprobante $registro) {}
+    public function __construct(public Comprobante $registro)
+    {
+        $this->onQueue(config()->string('sri.colas.autorizacion'));
+    }
 
     /**
      * Primera reconsulta tras las consultas que ya hizo la emisión.

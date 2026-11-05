@@ -35,7 +35,10 @@ class EnviarWebhookJob implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public WebhookEntrega $entrega) {}
+    public function __construct(public WebhookEntrega $entrega)
+    {
+        $this->onQueue(config()->string('sri.colas.webhooks'));
+    }
 
     public function handle(): void
     {

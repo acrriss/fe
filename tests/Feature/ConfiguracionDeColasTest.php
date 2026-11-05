@@ -1,9 +1,13 @@
 <?php
 
+use App\Jobs\EnviarWebhookJob;
 use App\Jobs\ProcesarComprobanteJob;
+use App\Jobs\ReconsultarAutorizacionJob;
 use App\Models\Comprobante;
+use App\Models\WebhookEntrega;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
 
 /*
  * Si un job corre más que el retry_after de su conexión, la cola lo da por
@@ -39,10 +43,39 @@ it('el retry_after de la conexión supera el timeout de cada job', function (str
     }
 })->with(['redis', 'database']);
 
-it('el timeout por defecto de Horizon queda por debajo del retry_after de redis', function () {
-    expect(config()->integer('horizon.defaults.supervisor-1.timeout'))
-        ->toBeLessThan(config()->integer('queue.connections.redis.retry_after'));
+it('el timeout de cada supervisor de Horizon queda por debajo del retry_after de redis', function () {
+    foreach (config()->array('horizon.defaults') as $nombre => $supervisor) {
+        expect($supervisor['timeout'])->toBeLessThan(config()->integer('queue.connections.redis.retry_after'), $nombre);
+    }
 });
+
+it('cada cola tiene su propio supervisor de Horizon', function () {
+    $atendidas = collect(config()->array('horizon.defaults'))->pluck('queue')->flatten();
+
+    foreach ([...array_values(config()->array('sri.colas')), 'default'] as $cola) {
+        expect($atendidas->filter(fn (string $atendida): bool => $atendida === $cola))->toHaveCount(1, $cola);
+    }
+
+    foreach (array_keys(config()->array('horizon.environments.production')) as $supervisor) {
+        expect(config()->array('horizon.defaults'))->toHaveKey($supervisor);
+    }
+});
+
+it('cada flujo se encola en su cola', function (Closure $despachar, string $cola) {
+    Queue::fake();
+
+    $despachar();
+
+    Queue::assertPushedOn($cola, match ($cola) {
+        'emision' => ProcesarComprobanteJob::class,
+        'autorizacion' => ReconsultarAutorizacionJob::class,
+        'webhooks' => EnviarWebhookJob::class,
+    });
+})->with([
+    'emisión' => [fn () => ProcesarComprobanteJob::dispatch(Comprobante::factory()->create()), 'emision'],
+    'reconsulta' => [fn () => ReconsultarAutorizacionJob::programar(Comprobante::factory()->recibido()->create()), 'autorizacion'],
+    'webhooks' => [fn () => EnviarWebhookJob::dispatch(WebhookEntrega::factory()->create()), 'webhooks'],
+]);
 
 it('el bloqueo de la emisión dura más que el job más largo', function () {
     $bloqueo = ProcesarComprobanteJob::bloqueo(Comprobante::factory()->make());

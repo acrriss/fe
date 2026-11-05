@@ -96,7 +96,13 @@ return [
     |
     */
 
+    // Espera máxima (s) antes de LongWaitDetected, por cola: la emisión es
+    // la sensible (el integrador espera su 202/resultado); la reconsulta y
+    // los webhooks toleran más.
     'waits' => [
+        'redis:emision' => 30,
+        'redis:autorizacion' => 120,
+        'redis:webhooks' => 300,
         'redis:default' => 60,
     ],
 
@@ -196,12 +202,20 @@ return [
     |
     */
 
+    /*
+    | Un supervisor por cola (config sri.colas): un pico de emisiones no deja
+    | sin workers a la reconsulta, y un receptor de webhooks lento (10 s por
+    | intento, 5 intentos) no frena la emisión. Los máximos de producción se
+    | ajustan por entorno sin desplegar código.
+    */
+
     'defaults' => [
-        'supervisor-1' => [
+        'sri-emision' => [
             'connection' => 'redis',
-            'queue' => ['default'],
+            'queue' => ['emision'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
             'maxProcesses' => 1,
             'maxTime' => 0,
             'maxJobs' => 0,
@@ -211,21 +225,78 @@ return [
             'timeout' => 150,
             'nice' => 0,
         ],
+        'sri-autorizacion' => [
+            'connection' => 'redis',
+            'queue' => ['autorizacion'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 150,
+            'nice' => 0,
+        ],
+        'webhooks' => [
+            'connection' => 'redis',
+            'queue' => ['webhooks'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 150,
+            'nice' => 0,
+        ],
+        'general' => [
+            'connection' => 'redis',
+            'queue' => ['default'],
+            'balance' => 'auto',
+            'autoScalingStrategy' => 'time',
+            'minProcesses' => 1,
+            'maxProcesses' => 1,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 150,
+            'nice' => 0,
+        ],
     ],
 
     'environments' => [
         'production' => [
-            'supervisor-1' => [
-                'maxProcesses' => 10,
-                'balanceMaxShift' => 1,
+            'sri-emision' => [
+                'minProcesses' => 2,
+                'maxProcesses' => (int) env('HORIZON_EMISION_PROCESOS', 30),
+                'balanceMaxShift' => 3,
                 'balanceCooldown' => 3,
+            ],
+            'sri-autorizacion' => [
+                'maxProcesses' => (int) env('HORIZON_AUTORIZACION_PROCESOS', 10),
+                'balanceMaxShift' => 2,
+                'balanceCooldown' => 3,
+            ],
+            'webhooks' => [
+                'maxProcesses' => (int) env('HORIZON_WEBHOOKS_PROCESOS', 10),
+                'balanceMaxShift' => 2,
+                'balanceCooldown' => 3,
+            ],
+            'general' => [
+                'maxProcesses' => (int) env('HORIZON_GENERAL_PROCESOS', 3),
             ],
         ],
 
         'local' => [
-            'supervisor-1' => [
-                'maxProcesses' => 3,
-            ],
+            'sri-emision' => ['maxProcesses' => 2],
+            'sri-autorizacion' => ['maxProcesses' => 1],
+            'webhooks' => ['maxProcesses' => 1],
+            'general' => ['maxProcesses' => 1],
         ],
     ],
 

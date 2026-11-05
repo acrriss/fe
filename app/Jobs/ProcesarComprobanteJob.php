@@ -45,7 +45,10 @@ class ProcesarComprobanteJob implements ShouldBeEncrypted, ShouldBeUnique, Shoul
 
     public int $timeout = 120;
 
-    public function __construct(public Comprobante $registro) {}
+    public function __construct(public Comprobante $registro)
+    {
+        $this->onQueue(config()->string('sri.colas.emision'));
+    }
 
     public function handle(EmitirComprobante $pipeline, RegistroDeEmision $registro): void
     {

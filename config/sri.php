@@ -89,6 +89,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Colas: cada flujo en la suya, con su propio supervisor de Horizon
+    |--------------------------------------------------------------------------
+    */
+
+    'colas' => [
+        'emision' => 'emision',             // ProcesarComprobanteJob
+        'autorizacion' => 'autorizacion',   // ReconsultarAutorizacionJob
+        'webhooks' => 'webhooks',           // EnviarWebhookJob
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Reconciliación: la BD es la fuente de verdad, la cola solo transporte
     |--------------------------------------------------------------------------
     |
