@@ -8,15 +8,31 @@ return [
     |--------------------------------------------------------------------------
     */
 
+    // WSDL locales (resources/wsdl): el endpoint ?wsdl del SRI a veces no
+    // responde o redirige, y sin WSDL no hay cliente SOAP. Son iguales en
+    // ambos ambientes; el host real lo fija `endpoints`.
     'wsdl' => [
+        'recepcion' => env('SRI_WSDL_RECEPCION', resource_path('wsdl/RecepcionComprobantesOffline.wsdl')),
+        'autorizacion' => env('SRI_WSDL_AUTORIZACION', resource_path('wsdl/AutorizacionComprobantesOffline.wsdl')),
+    ],
+
+    'endpoints' => [
         'pruebas' => [
-            'recepcion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline?wsdl',
-            'autorizacion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline?wsdl',
+            'recepcion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline',
+            'autorizacion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline',
         ],
         'produccion' => [
-            'recepcion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline?wsdl',
-            'autorizacion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline?wsdl',
+            'recepcion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline',
+            'autorizacion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline',
         ],
+    ],
+
+    // Timeouts (s) de cada llamada SOAP. Sin el de respuesta, PHP espera
+    // default_socket_timeout (60 s) por llamada: con el SRI lento, una
+    // emisión podía retener un worker varios minutos.
+    'soap' => [
+        'timeout_conexion' => env('SRI_SOAP_TIMEOUT_CONEXION', 10),
+        'timeout_respuesta' => env('SRI_SOAP_TIMEOUT_RESPUESTA', 30),
     ],
 
     /*

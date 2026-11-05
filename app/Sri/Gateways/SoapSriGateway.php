@@ -10,6 +10,7 @@ use App\Sri\Respuestas\RespuestaRecepcion;
 use App\Sri\Support\Payload;
 use App\Sri\ValueObjects\ClaveAcceso;
 use Carbon\CarbonImmutable;
+use Closure;
 use SoapClient;
 use stdClass;
 
@@ -18,21 +19,30 @@ use stdClass;
  *
  * El parseo tolera la peculiaridad de SOAP de devolver un objeto suelto
  * cuando hay un solo elemento y un array cuando hay varios.
+ *
+ * El WSDL se carga de disco (sri.wsdl) y el endpoint de cada ambiente se
+ * fija aparte (sri.endpoints): crear el cliente nunca depende de la red.
+ * Cada llamada tiene timeouts explícitos de conexión y de respuesta; al
+ * vencer, el SoapFault sube como error técnico (el job lo reintenta).
  */
 class SoapSriGateway implements SriGateway
 {
     public function recibir(string $xmlFirmado, Ambiente $ambiente): RespuestaRecepcion
     {
-        $respuesta = $this->cliente('recepcion', $ambiente)
-            ->__soapCall('validarComprobante', [['xml' => $xmlFirmado]]);
+        $respuesta = $this->llamar(
+            fn (): mixed => $this->cliente('recepcion', $ambiente)
+                ->__soapCall('validarComprobante', [['xml' => $xmlFirmado]]),
+        );
 
         return $this->parseRecepcion(self::objeto(data_get($respuesta, 'RespuestaRecepcionComprobante')));
     }
 
     public function autorizar(ClaveAcceso $claveAcceso, Ambiente $ambiente): RespuestaAutorizacion
     {
-        $respuesta = $this->cliente('autorizacion', $ambiente)
-            ->__soapCall('autorizacionComprobante', [['claveAccesoComprobante' => (string) $claveAcceso]]);
+        $respuesta = $this->llamar(
+            fn (): mixed => $this->cliente('autorizacion', $ambiente)
+                ->__soapCall('autorizacionComprobante', [['claveAccesoComprobante' => (string) $claveAcceso]]),
+        );
 
         return $this->parseAutorizacion(self::objeto(data_get($respuesta, 'RespuestaAutorizacionComprobante')));
     }
@@ -115,9 +125,30 @@ class SoapSriGateway implements SriGateway
     {
         $entorno = $ambiente->esProduccion() ? 'produccion' : 'pruebas';
 
-        return new SoapClient(config()->string("sri.wsdl.{$entorno}.{$servicio}"), [
+        return new SoapClient(config()->string("sri.wsdl.{$servicio}"), [
+            'location' => config()->string("sri.endpoints.{$entorno}.{$servicio}"),
             'exceptions' => true,
-            'connection_timeout' => 30,
+            'cache_wsdl' => WSDL_CACHE_MEMORY,
+            'connection_timeout' => config()->integer('sri.soap.timeout_conexion'),
         ]);
+    }
+
+    /**
+     * ext-soap no tiene opción de timeout de respuesta: lee del socket
+     * hasta default_socket_timeout. Se acota solo durante la llamada y se
+     * restaura después, para no afectar al resto del proceso.
+     *
+     * @param  Closure(): mixed  $llamada
+     */
+    private function llamar(Closure $llamada): mixed
+    {
+        $anterior = ini_get('default_socket_timeout');
+        ini_set('default_socket_timeout', (string) config()->integer('sri.soap.timeout_respuesta'));
+
+        try {
+            return $llamada();
+        } finally {
+            ini_set('default_socket_timeout', $anterior);
+        }
     }
 }
