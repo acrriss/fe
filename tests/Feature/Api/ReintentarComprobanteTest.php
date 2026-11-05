@@ -75,6 +75,27 @@ it('rechaza reintentar si cambió un componente de la clave (secuencial)', funct
     expect($registro->refresh()->estado)->not->toBe(EstadoComprobante::Autorizado);
 });
 
+it('acepta que el reintento traiga la misma clave de acceso del intento original', function () {
+    $registro = emision_rechazada();
+
+    $this->postJson(
+        route('api.v1.comprobantes.reintentar', $registro),
+        payload_emision_con_clave('factura', $registro->clave_acceso),
+    )->assertSuccessful()->assertJsonPath('claveAcceso', $registro->clave_acceso);
+});
+
+it('rechaza un reintento cuya clave de acceso no es la del intento original (§5.10)', function () {
+    $registro = emision_rechazada();
+    $otraClave = clave_acceso_alterada($registro->clave_acceso, 39, '00000000');
+
+    $this->postJson(
+        route('api.v1.comprobantes.reintentar', $registro),
+        payload_emision_con_clave('factura', $otraClave),
+    )->assertUnprocessable()->assertJsonValidationErrors(['comprobante.infoTributaria.claveAcceso']);
+
+    expect($registro->refresh()->estado)->toBe(EstadoComprobante::NoAutorizado);
+});
+
 it('responde 409 si el comprobante no está en un estado reintentable', function () {
     $registro = Comprobante::factory()->autorizado()->create([
         'contribuyente_id' => $this->contribuyente->id,

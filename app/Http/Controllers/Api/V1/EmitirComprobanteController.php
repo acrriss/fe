@@ -18,6 +18,9 @@ use Illuminate\Http\JsonResponse;
  *  - asíncrona (?async=1): encola ProcesarComprobanteJob y responde 202
  *    con el id y la clave de acceso, que ya está calculada. El cliente
  *    puede imprimir su RIDE sin esperar al SRI.
+ *
+ * La clave de acceso la genera el servidor, salvo que el payload traiga
+ * una en infoTributaria.claveAcceso: entonces se valida y se respeta.
  */
 class EmitirComprobanteController extends Controller
 {
@@ -38,10 +41,11 @@ class EmitirComprobanteController extends Controller
 
         $comprobante = $request->comprobante();
 
-        // La clave se calcula ANTES de encolar: no depende de la red ni del
+        // La clave se fija ANTES de encolar: no depende de la red ni del
         // certificado, y el cliente la necesita en el acto para imprimir el
-        // RIDE de la venta sin esperar al SRI.
-        $claveAcceso = GenerarClaveAcceso::para($comprobante);
+        // RIDE de la venta sin esperar al SRI. Si el integrador la construyó
+        // él mismo se respeta, validada contra el comprobante.
+        $claveAcceso = GenerarClaveAcceso::para($comprobante, $comprobante->infoTributaria->claveAcceso);
 
         $registro = $registroDeEmision->crear(
             $comprobante,

@@ -8,7 +8,8 @@
 | Fuente única de los comprobantes que usan los tests: un builder por tipo
 | con datos válidos para el dominio actual (IVA 15 %, identificaciones con
 | dígito verificador correcto, sin codDoc ni claveAcceso: ambos los deriva
-| el dominio). Se cargan desde Pest.php.
+| el dominio; payload_emision_con_clave() trae la clave del integrador).
+| Se cargan desde Pest.php.
 |
 | payload_comprobante($tipo) devuelve el subárbol del comprobante y
 | payload_emision($tipo) lo envuelve como {tipo: …}, listo para POSTear.
@@ -416,6 +417,32 @@ function clave_acceso_de_prueba(string $tipo = 'factura'): ClaveAcceso
         codigoNumerico: CodigoNumerico::fromString(CODIGO_NUMERICO_PRUEBA),
         tipoEmision: $infoTributaria->tipoEmision,
     );
+}
+
+/**
+ * Payload de emisión que trae su propia clave de acceso, como el de un
+ * integrador que la construye él mismo.
+ *
+ * @return array<string, array<string, mixed>>
+ */
+function payload_emision_con_clave(string $tipo, string $claveAcceso): array
+{
+    $payload = payload_emision($tipo);
+    $payload[$tipo]['infoTributaria']['claveAcceso'] = $claveAcceso;
+
+    return $payload;
+}
+
+/**
+ * La clave dada con los dígitos desde la posición $desde (base 0)
+ * reemplazados por $valor y el dígito verificador recalculado: una clave
+ * bien formada que ya no corresponde al comprobante.
+ */
+function clave_acceso_alterada(string $claveAcceso, int $desde, string $valor): string
+{
+    $cuerpo = substr_replace(substr($claveAcceso, 0, 48), $valor, $desde, strlen($valor));
+
+    return $cuerpo.ClaveAcceso::digitoVerificador($cuerpo);
 }
 
 /**

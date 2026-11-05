@@ -6,8 +6,8 @@ info:
     Soporta los **seis tipos**: factura, nota de crédito, nota de débito,
     comprobante de retención, guía de remisión y liquidación de compra.
 
-    El servicio encapsula la generación de la clave de acceso, la firma
-    XAdES-BES (con el certificado del contribuyente, almacenado en el
+    El servicio encapsula la generación de la clave de acceso (o valida la
+    que construya el integrador), la firma XAdES-BES (con el certificado del contribuyente, almacenado en el
     servicio), el ciclo recepción → autorización con el SRI y el registro
     del resultado.
 
@@ -364,9 +364,18 @@ paths:
         el contribuyente cargó con `PUT /contribuyente/certificado`.
 
         El RUC de `infoTributaria` debe coincidir con el del contribuyente
-        autenticado. El `codDoc` y la `claveAcceso` del payload se ignoran: el
-        servicio deriva el código del tipo y genera la clave de acceso (con
-        código numérico aleatorio por comprobante).
+        autenticado. El `codDoc` del payload se ignora: el servicio lo deriva
+        del tipo.
+
+        La `claveAcceso` es opcional:
+        - **Sin clave** (o vacía): el servicio la genera, con código numérico
+          aleatorio por comprobante.
+        - **Con clave**: el servicio la valida y emite con ella. Debe tener 49
+          dígitos con dígito verificador módulo 11 correcto, y su fecha,
+          tipo, RUC, ambiente, serie, secuencial y tipo de emisión deben
+          corresponder al comprobante (ficha §5.2). El código numérico
+          (dígitos 40 a 47) es libre. Una clave que no corresponde responde
+          `422` sin registrar el comprobante ni consumir cuota.
       parameters:
         - name: async
           in: query
@@ -449,11 +458,19 @@ paths:
         '401':
           description: Sin token o token inválido.
         '409':
-          description: El contribuyente no tiene certificado de firma configurado.
+          description: >
+            El contribuyente no tiene certificado de firma configurado, o ya
+            existe un comprobante con esa clave de acceso. En el segundo caso
+            la respuesta trae el `id` del comprobante existente (para
+            consultarlo o reintentarlo) y la `claveAcceso`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaveAccesoRegistrada' }
         '422':
           description: >
-            Payload inválido, o (en modalidad síncrona) el SRI devolvió o no
-            autorizó el comprobante.
+            Payload inválido (incluida una `claveAcceso` mal formada o que no
+            corresponde al comprobante), o (en modalidad síncrona) el SRI
+            devolvió o no autorizó el comprobante.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
@@ -514,7 +531,8 @@ paths:
         acceso y secuencial** del intento fallido (ficha del SRI, §5.10).
         Solo aplica a emisiones en estado `devuelto`, `no_autorizado` o
         `fallido`. Los componentes de la clave (fecha, tipo, RUC, ambiente,
-        serie, secuencial) no pueden cambiar en el payload corregido. El
+        serie, secuencial) no pueden cambiar en el payload corregido; si el
+        payload trae `claveAcceso`, debe ser la del intento original. El
         registro se reutiliza (mismo id), por lo que el reintento no
         consume cuota adicional. Admite `?async=1` igual que la emisión.
       parameters:
@@ -549,8 +567,9 @@ paths:
           description: El estado actual no admite reintento.
         '422':
           description: >
-            Payload inválido, componentes de la clave modificados, tipo
-            distinto al original, o el SRI volvió a rechazar.
+            Payload inválido, componentes de la clave modificados, una
+            `claveAcceso` distinta de la original, tipo distinto al original,
+            o el SRI volvió a rechazar.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
@@ -1175,7 +1194,7 @@ components:
         ptoEmi: { type: string, description: '3 dígitos.' }
         secuencial: { type: string, description: '9 dígitos, único por serie.' }
         dirMatriz: { type: string }
-        claveAcceso: { type: string, description: 'Se genera en el servidor; solo se reutiliza en reintentos.' }
+        claveAcceso: { type: string, pattern: '^\d{49}$', description: 'Opcional. Si se omite (o va vacía), la genera el servidor; si se envía, debe corresponder al comprobante (§5.2) y se emite con ella. En reintentos, solo la del intento original.' }
         codDoc: { type: string, description: 'Se acepta y se descarta: siempre se deriva del tipo.' }
         agenteRetencion: { type: string, readOnly: true, description: 'Lo fija la configuración del contribuyente (Anexo 21); enviarlo da 422.' }
         contribuyenteRimpe: { type: string, readOnly: true, description: 'Lo fija la configuración del contribuyente (Anexo 22); enviarlo da 422.' }
@@ -1392,6 +1411,16 @@ components:
             fecha: { type: string, format: date-time }
             mensajes: { type: array, items: { type: string } }
         xmlFirmado: { type: string, description: XML firmado en base64 }
+    ClaveAccesoRegistrada:
+      type: object
+      description: Ya existe un comprobante con la clave de acceso enviada.
+      properties:
+        message: { type: string, description: Mensaje accionable (reintentar el existente o usar otro secuencial/código numérico). }
+        id:
+          type: [string, 'null']
+          format: uuid
+          description: Id del comprobante que ya tiene la clave.
+        claveAcceso: { type: string }
     EmisionFallida:
       type: object
       description: Respuesta de error de la emisión/reintento síncrono.

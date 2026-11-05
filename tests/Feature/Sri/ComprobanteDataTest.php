@@ -66,7 +66,7 @@ it('los campos del DTO alimentan la clave de acceso con la fecha del tipo', func
     expect($clave)->toStartWith('10072026'.'04'.RUC_PRUEBA.'1'.'001001'.'000000002');
 });
 
-it('ignora codDoc y claveAcceso del payload: los deriva el dominio', function () {
+it('ignora codDoc y trata una claveAcceso vacía como ausente: los deriva el dominio', function () {
     $payload = payload_nota_credito();
     $payload['infoTributaria']['codDoc'] = '01'; // erróneo a propósito
     $payload['infoTributaria']['claveAcceso'] = '';
@@ -76,4 +76,12 @@ it('ignora codDoc y claveAcceso del payload: los deriva el dominio', function ()
     expect($nota::tipo()->value)->toBe('04')
         ->and(property_exists($nota->infoTributaria, 'codDoc'))->toBeFalse()
         ->and($nota->infoTributaria->claveAcceso)->toBeNull();
+});
+
+it('conserva la claveAcceso del integrador para que la emisión la valide y la respete', function () {
+    $clave = (string) clave_acceso_de_prueba('factura');
+    $payload = payload_factura();
+    $payload['infoTributaria']['claveAcceso'] = $clave;
+
+    expect((string) FacturaData::from($payload)->infoTributaria->claveAcceso)->toBe($clave);
 });

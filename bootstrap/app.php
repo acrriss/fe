@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Sri\Exceptions\ClaveAccesoRegistrada;
 use App\Sri\Exceptions\DatoInvalido;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -47,6 +48,20 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => $excepcion->getMessage(),
                     'errors' => ['comprobante' => [$excepcion->getMessage()]],
                 ], 422);
+            }
+
+            return null;
+        });
+
+        // Una clave de acceso repetida choca con un comprobante que ya
+        // existe (409): se devuelve su id para reintentarlo o consultarlo.
+        $exceptions->render(function (ClaveAccesoRegistrada $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $excepcion->getMessage(),
+                    'id' => $excepcion->comprobanteId,
+                    'claveAcceso' => $excepcion->claveAcceso->value,
+                ], 409);
             }
 
             return null;

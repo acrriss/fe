@@ -18,8 +18,9 @@ use Spatie\LaravelData\Data;
  * Bloque <infoTributaria>, común a todos los comprobantes.
  *
  * Nota: el `codDoc` del payload se IGNORA deliberadamente — siempre se
- * deriva del tipo del comprobante (TipoComprobante). La claveAcceso llega
- * vacía y la genera el servidor durante el pipeline de emisión.
+ * deriva del tipo del comprobante (TipoComprobante). La claveAcceso es
+ * opcional: si el integrador la construye, la emisión la valida contra el
+ * comprobante y la respeta; si llega vacía, la genera el servidor.
  */
 final class InfoTributariaData extends Data
 {

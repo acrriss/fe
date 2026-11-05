@@ -29,7 +29,7 @@ de todo lo que ocurre entre el momento en que tu sistema registra una venta y
 el momento en que existe un comprobante autorizado por el SRI:
 
 ```
-tu sistema  ──payload JSON──▶  FE  ──▶ genera la clave de acceso
+tu sistema  ──payload JSON──▶  FE  ──▶ genera (o valida) la clave de acceso
                                    ──▶ construye el XML de la ficha técnica
                                    ──▶ firma con XAdES-BES usando el .p12
                                    ──▶ envía a recepción del SRI
@@ -39,10 +39,12 @@ tu sistema  ──payload JSON──▶  FE  ──▶ genera la clave de acceso
 
 Dicho de otro modo: tú nos envías los datos del comprobante y nosotros nos
 ocupamos del resto. No necesitas generar la clave de acceso, ni construir el
-XML, ni firmarlo, ni comunicarte con los servicios del SRI. De hecho, si
-incluyes los campos `codDoc` o `claveAcceso` en tu envío, el servicio los
-ignorará deliberadamente, porque prefiere derivarlos él mismo a partir del tipo
-de comprobante que estés emitiendo.
+XML, ni firmarlo, ni comunicarte con los servicios del SRI. Si incluyes el
+campo `codDoc` en tu envío, el servicio lo ignorará deliberadamente, porque
+prefiere derivarlo él mismo a partir del tipo de comprobante que estés
+emitiendo. La clave de acceso, en cambio, puedes construirla tú si lo
+necesitas: el servicio la validará y emitirá con ella (lo explicamos en la
+sección 5).
 
 Hay tres conceptos que aparecerán una y otra vez en este manual, y que vale la
 pena fijar desde el principio:
@@ -265,6 +267,43 @@ conviene que conozcas de antemano:
   Te recomendamos aprovecharlos para reconciliar los comprobantes contra tus
   propios registros, como explicamos en la sección 8.
 
+### Si prefieres construir tú la clave de acceso
+
+Por defecto la clave de acceso la genera el servicio, con un código numérico
+aleatorio por comprobante, y te la devuelve en la respuesta (también en el
+`202` de la modalidad asíncrona). Si necesitas conocerla **antes** de llamarnos
+—por ejemplo, para imprimir el RIDE en una caja sin conexión y emitir después—,
+puedes construirla tú y enviarla en `infoTributaria.claveAcceso`:
+
+```json
+"infoTributaria": {
+  "ambiente": "1",
+  "tipoEmision": "1",
+  "ruc": "0922596788001",
+  "estab": "001",
+  "ptoEmi": "001",
+  "secuencial": "000000001",
+  "claveAcceso": "1007202601092259678800110010010000000011234567816",
+  …
+}
+```
+
+El servicio no la sustituye, pero sí la valida antes de emitir, conforme a la
+sección 5.2 de la ficha técnica del SRI:
+
+- Debe tener 49 dígitos y un dígito verificador (módulo 11) correcto.
+- La fecha, el tipo de comprobante, el RUC, el ambiente, la serie, el
+  secuencial y el tipo de emisión que contiene deben coincidir con los del
+  comprobante.
+- El código numérico (dígitos 40 a 47) es libre: el algoritmo para elegirlo es
+  potestad del emisor.
+
+Si la clave no cumple alguna de estas reglas recibirás un `422`, y el
+comprobante no se registra ni consume cuota. Si ya existe un comprobante con
+esa misma clave recibirás un `409`, con el `id` del comprobante existente para
+que lo consultes o lo reintentes. Si no envías la clave, o la envías vacía, el
+servicio la genera como siempre.
+
 ### La modalidad síncrona, que es la predeterminada
 
 Si no indicas lo contrario, la petición esperará a que el SRI resuelva antes de
@@ -277,7 +316,7 @@ la respuesta tiene este aspecto:
   "emitido": true,
   "id": "9f1c…",
   "tipo": "factura",
-  "claveAcceso": "1007202601092259678800110010010000000011234567811",
+  "claveAcceso": "1007202601092259678800110010010000000011234567816",
   "autorizacion": {
     "estado": "AUTORIZADO",
     "numero": "1007202601…",
@@ -428,7 +467,8 @@ Estas son las condiciones del reintento:
 - Los componentes que forman la clave de acceso —la fecha, el tipo de
   comprobante, el RUC, el ambiente, la serie y el secuencial— no pueden
   modificarse en el payload corregido. Si alguno cambia, recibirás una respuesta
-  `422`.
+  `422`. Si el payload corregido trae `claveAcceso`, debe ser la del intento
+  original; de lo contrario, también recibirás un `422`.
 - El reintento reutiliza el registro original, de modo que conserva el mismo
   `id` y **no consume cuota adicional**.
 - Admite el parámetro `?async=1`, igual que la emisión.
@@ -918,7 +958,7 @@ Y si el comprobante no existe, o su XML ya no está disponible, recibirás un
 | `401` | No enviaste token, o el token no es válido |
 | `403` | Usaste un token de usuario en el plano de partner |
 | `404` | El recurso no existe, o pertenece a otro contribuyente |
-| `409` | Falta el certificado · el estado no admite reintento · el RUC ya tiene otra cuenta · reutilizaste una clave de idempotencia con contenido distinto |
+| `409` | Falta el certificado · ya existe un comprobante con esa clave de acceso · el estado no admite reintento · el RUC ya tiene otra cuenta · reutilizaste una clave de idempotencia con contenido distinto |
 | `422` | El contenido es inválido, o el SRI devolvió o no autorizó el comprobante |
 | `429` | Superaste el límite de peticiones, o se agotó la cuota mensual |
 
@@ -961,6 +1001,11 @@ toma del almacén cifrado en cada emisión.
 **¿Quién lleva el control del secuencial?**
 Lo llevas tú. El servicio no lo genera automáticamente: se limita a validar que
 tenga 9 dígitos y que la clave de acceso resultante no esté repetida.
+
+**¿Puedo construir yo la clave de acceso?**
+Sí, aunque no es obligatorio. Envíala en `infoTributaria.claveAcceso` y el
+servicio la validará contra el comprobante y emitirá con ella; si no la envías,
+la genera él. Consulta la sección 5 para conocer las reglas.
 
 **¿Un reintento consume cuota?**
 No. El reintento reutiliza el registro original, de modo que no incrementa el

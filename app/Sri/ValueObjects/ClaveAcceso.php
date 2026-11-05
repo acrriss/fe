@@ -94,6 +94,14 @@ final readonly class ClaveAcceso implements ValueObject
     }
 
     /**
+     * El dígito 48 de la clave: el tipo de emisión (Tabla 2 de la ficha).
+     */
+    public function tipoEmision(): string
+    {
+        return $this->value[47];
+    }
+
+    /**
      * Módulo 11: pesos 2..7 de derecha a izquierda; 11 - (total % 11);
      * los casos especiales 11 → 0 y 10 → 1.
      */

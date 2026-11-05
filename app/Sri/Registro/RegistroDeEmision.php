@@ -8,9 +8,11 @@ use App\Models\WebhookEndpoint;
 use App\Sri\Data\ComprobanteData;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\EventoWebhook;
+use App\Sri\Exceptions\ClaveAccesoRegistrada;
 use App\Sri\Exceptions\EmisionFallida;
 use App\Sri\Pipeline\EmisionEnCurso;
 use App\Sri\ValueObjects\ClaveAcceso;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -25,7 +27,14 @@ class RegistroDeEmision
      * completar el pipeline: así el 202 de la emisión asíncrona ya la
      * lleva, y el job la reutiliza en vez de sortear otra.
      *
+     * La clave es única: si el integrador repite una que ya emitió (o, con
+     * una probabilidad ínfima, se sortea la misma), el índice lo detecta
+     * incluso entre peticiones simultáneas y se reporta el comprobante que
+     * ya la tiene en vez de un error del servidor.
+     *
      * @param  array<array-key, mixed>|null  $metadata
+     *
+     * @throws ClaveAccesoRegistrada
      */
     public function crear(
         ComprobanteData $comprobante,
@@ -33,6 +42,36 @@ class RegistroDeEmision
         ClaveAcceso $claveAcceso,
         ?string $externalId = null,
         ?array $metadata = null,
+    ): Comprobante {
+        try {
+            return $this->insertar($comprobante, $contribuyente, $claveAcceso, $externalId, $metadata);
+        } catch (UniqueConstraintViolationException $excepcion) {
+            $existente = Comprobante::query()
+                ->where('clave_acceso', $claveAcceso->value)
+                ->first();
+
+            if ($existente === null) {
+                throw $excepcion;
+            }
+
+            // la clave lleva el RUC, que ya coincide con el autenticado;
+            // aun así, el id de un comprobante ajeno nunca sale
+            throw ClaveAccesoRegistrada::para(
+                $claveAcceso,
+                $existente->contribuyente_id === $contribuyente->id ? $existente->uuid : null,
+            );
+        }
+    }
+
+    /**
+     * @param  array<array-key, mixed>|null  $metadata
+     */
+    private function insertar(
+        ComprobanteData $comprobante,
+        Contribuyente $contribuyente,
+        ClaveAcceso $claveAcceso,
+        ?string $externalId,
+        ?array $metadata,
     ): Comprobante {
         return Comprobante::create([
             'contribuyente_id' => $contribuyente->id,
