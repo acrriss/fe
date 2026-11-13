@@ -96,6 +96,16 @@ controladores.
   aplique, la etapa del fallo y los mensajes del SRI.
 - Cuando haya algún cambio que afecte el uso de los clientes de la API, asegúrate de actualizar la documentación.
 
+# Clientes de fe
+
+- fe documenta solo su contrato (`docs/openapi.yaml`) y la normativa del SRI.
+  Cómo lo consume un cliente concreto se documenta en el repositorio de ese
+  cliente, nunca en fe (ni en `PLAN.md`, ni en `docs/`, ni en la memoria). La
+  integración del POS (`../pos`) va en `../pos/docs/fe/`.
+- Motivo: gc (`../gc`) es otro cliente que se desarrolla en sala limpia
+  respecto del POS y lee fe. Cualquier cosa que fe cuente sobre el
+  funcionamiento interno del POS le llegaría.
+
 # Frontend (Inertia + Vue)
 
 - En `<script setup>` NUNCA declarar variables locales con el mismo nombre de
