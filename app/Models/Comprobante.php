@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Sri\Enums\Ambiente;
+use App\Sri\Enums\EstadoAnulacion;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\TipoComprobante;
 use Database\Factories\ComprobanteFactory;
@@ -27,6 +28,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $importe_total
  * @property string|null $numero_autorizacion
  * @property Carbon|null $autorizado_en
+ * @property EstadoAnulacion|null $anulacion null = nadie pidió anularlo
+ * @property Carbon|null $anulado_en cuando fe vio el comprobante ANULADO en el SRI
  * @property array<int, string>|null $mensajes
  * @property string|null $xml_path
  * @property string|null $ride_path
@@ -85,6 +88,8 @@ class Comprobante extends Model
             'metadata' => 'array',
             'presentacion' => 'array',
             'autorizado_en' => 'datetime',
+            'anulacion' => EstadoAnulacion::class,
+            'anulado_en' => 'datetime',
             'emitido_en' => 'date',
         ];
     }

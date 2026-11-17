@@ -169,9 +169,22 @@ class RegistroDeEmision
     private function publicarEventoDeEstado(Comprobante $registro): void
     {
         $evento = EventoWebhook::porEstado($registro->estado);
+
+        if ($evento !== null) {
+            $this->publicarEvento($registro, $evento);
+        }
+    }
+
+    /**
+     * Publica un evento de comprobante con la representación del registro
+     * (la misma forma que el recurso de la API, sin el XML). También lo
+     * usa la conciliación de anulaciones.
+     */
+    public function publicarEvento(Comprobante $registro, EventoWebhook $evento): void
+    {
         $contribuyente = $registro->contribuyente;
 
-        if ($evento === null || $contribuyente === null) {
+        if ($contribuyente === null) {
             return;
         }
 
@@ -190,6 +203,10 @@ class RegistroDeEmision
             'autorizacion' => $registro->estado === EstadoComprobante::Autorizado ? [
                 'numero' => $registro->numero_autorizacion,
                 'fecha' => $registro->autorizado_en?->toIso8601String(),
+            ] : null,
+            'anulacion' => $registro->anulacion !== null ? [
+                'estado' => $registro->anulacion->value,
+                'anuladoEn' => $registro->anulado_en?->toIso8601String(),
             ] : null,
             'mensajes' => $registro->mensajes ?? [],
         ]);

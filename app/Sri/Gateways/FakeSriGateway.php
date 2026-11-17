@@ -7,8 +7,10 @@ use App\Sri\Enums\Ambiente;
 use App\Sri\Respuestas\MensajeSri;
 use App\Sri\Respuestas\RespuestaAutorizacion;
 use App\Sri\Respuestas\RespuestaRecepcion;
+use App\Sri\Respuestas\RespuestaValidez;
 use App\Sri\ValueObjects\ClaveAcceso;
 use Carbon\CarbonImmutable;
+use RuntimeException;
 
 /**
  * Doble de pruebas del SRI: autoriza todo por defecto y permite simular
@@ -16,6 +18,8 @@ use Carbon\CarbonImmutable;
  */
 final class FakeSriGateway implements SriGateway
 {
+    private const string FALLO_TECNICO = 'fallo-tecnico';
+
     public ?string $xmlRecibido = null;
 
     public ?ClaveAcceso $claveConsultada = null;
@@ -23,6 +27,42 @@ final class FakeSriGateway implements SriGateway
     private bool $devolver = false;
 
     private bool $rechazar = false;
+
+    /**
+     * Claves consultadas en el WS de validez, en orden.
+     *
+     * @var array<int, string>
+     */
+    public array $consultasDeValidez = [];
+
+    /**
+     * Estado que el WS de validez responde por clave de acceso; las que no
+     * están aquí responden AUTORIZADO.
+     *
+     * @var array<string, string>
+     */
+    private array $validez = [];
+
+    /**
+     * Simula el estado vigente de un comprobante en el SRI (p. ej. una
+     * anulación hecha en SRI en Línea): PENDIENTE DE ANULAR, ANULADO,
+     * RECHAZADA…
+     */
+    public function responderValidez(string $claveAcceso, string $estado): self
+    {
+        $this->validez[$claveAcceso] = $estado;
+
+        return $this;
+    }
+
+    /**
+     * Simula un fallo técnico (SRI caído, timeout) al consultar la validez
+     * de una clave.
+     */
+    public function fallarConsultaDeValidez(string $claveAcceso): self
+    {
+        return $this->responderValidez($claveAcceso, self::FALLO_TECNICO);
+    }
 
     public function devolverComprobantes(): self
     {
@@ -78,5 +118,24 @@ final class FakeSriGateway implements SriGateway
             numeroAutorizacion: (string) $claveAcceso,
             fechaAutorizacion: CarbonImmutable::now(),
         );
+    }
+
+    public function consultarEstado(ClaveAcceso $claveAcceso, Ambiente $ambiente): RespuestaValidez
+    {
+        $this->consultasDeValidez[] = $claveAcceso->value;
+
+        $estado = $this->validez[$claveAcceso->value] ?? 'AUTORIZADO';
+
+        if ($estado === self::FALLO_TECNICO) {
+            throw new RuntimeException('El SRI no respondió la consulta de validez.');
+        }
+
+        if ($estado === 'RECHAZADA') {
+            return new RespuestaValidez($estado, mensajes: [
+                new MensajeSri('99', 'ERROR AL CONSULTAR DATOS DEL SERVICIO WEB', 'ERROR'),
+            ]);
+        }
+
+        return new RespuestaValidez($estado, fechaAutorizacion: CarbonImmutable::now());
     }
 }

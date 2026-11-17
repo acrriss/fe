@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Models\Comprobante;
 use App\Models\Contribuyente;
 use App\Sri\Enums\Ambiente;
+use App\Sri\Enums\EstadoAnulacion;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\TipoComprobante;
 use App\Sri\ValueObjects\ClaveAcceso;
@@ -57,5 +58,17 @@ class ComprobanteFactory extends Factory
                 'autorizado_en' => now(),
             ];
         });
+    }
+
+    /**
+     * Comprobante autorizado con una anulación en el estado dado (por
+     * defecto, recién solicitada).
+     */
+    public function conAnulacion(EstadoAnulacion $anulacion = EstadoAnulacion::Solicitada): static
+    {
+        return $this->autorizado()->state(fn (): array => [
+            'anulacion' => $anulacion,
+            'anulado_en' => $anulacion === EstadoAnulacion::Anulado ? now() : null,
+        ]);
     }
 }

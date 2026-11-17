@@ -47,10 +47,15 @@ info:
 
     En vez de hacer polling, registra un endpoint HTTPS y recibe los
     eventos `comprobante.autorizado`, `comprobante.devuelto`,
-    `comprobante.no_autorizado`, `comprobante.fallido` y
-    `certificado.por_vencer`. Un endpoint de **partner** recibe los
-    eventos de todos sus contribuyentes gestionados; uno de
-    **contribuyente**, solo los suyos.
+    `comprobante.no_autorizado`, `comprobante.fallido`,
+    `comprobante.anulado`, `comprobante.anulacion_sin_efecto`,
+    `comprobante.anulacion_vencida` y `certificado.por_vencer`. Los tres
+    de anulación notifican el desenlace de una anulación en curso, que fe
+    concilia con la consulta de validez del SRI (el SRI no tiene un
+    servicio para anular: se anula en SRI en Línea).
+
+    Un endpoint de **partner** recibe los eventos de todos sus
+    contribuyentes gestionados; uno de **contribuyente**, solo los suyos.
 
     Cada entrega es un `POST` JSON con cabeceras `X-Evento`, `X-Entrega`
     (id de la entrega) y firma HMAC-SHA256:
@@ -1001,6 +1006,9 @@ components:
         - comprobante.devuelto
         - comprobante.no_autorizado
         - comprobante.fallido
+        - comprobante.anulado
+        - comprobante.anulacion_sin_efecto
+        - comprobante.anulacion_vencida
         - certificado.por_vencer
     WebhookEndpoint:
       type: object
@@ -1390,6 +1398,26 @@ components:
           properties:
             numero: { type: string }
             fecha: { type: string, format: date-time }
+        anulacion:
+          type: [object, 'null']
+          description: >
+            Null si nadie pidió anular el comprobante. Si no, el estado de
+            la anulación según la consulta de validez del SRI:
+            `solicitada` (el SRI aún lo ve autorizado),
+            `pendiente_de_anular` (espera la aceptación del receptor; solo
+            retenciones y notas de crédito/débito), `anulado`,
+            `sin_efecto` (el receptor la rechazó o no respondió en 5 días
+            hábiles; el comprobante sigue válido) o `vencida` (pasó el
+            plazo, día 7 del mes siguiente a la emisión, sin que el SRI la
+            registrara). Res. NAC-DGERCGC25-00000014, Arts. 3 y 4.
+          properties:
+            estado:
+              type: string
+              enum: [solicitada, pendiente_de_anular, anulado, sin_efecto, vencida]
+            anuladoEn:
+              type: [string, 'null']
+              format: date-time
+              description: Cuándo fe vio el comprobante ANULADO en el SRI.
         mensajes:
           type: array
           items: { type: string }

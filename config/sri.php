@@ -12,10 +12,13 @@ return [
         'pruebas' => [
             'recepcion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline?wsdl',
             'autorizacion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline?wsdl',
+            // consulta de validez (§8): estado vigente, anulaciones incluidas
+            'consulta' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/ConsultaComprobante?wsdl',
         ],
         'produccion' => [
             'recepcion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline?wsdl',
             'autorizacion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline?wsdl',
+            'consulta' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/ConsultaComprobante?wsdl',
         ],
     ],
 
@@ -60,6 +63,24 @@ return [
     'autorizacion' => [
         'intentos' => env('SRI_AUTORIZACION_INTENTOS', 5),
         'espera_ms' => env('SRI_AUTORIZACION_ESPERA_MS', 2000),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Anulación: conciliación con la consulta de validez del SRI (§8)
+    |--------------------------------------------------------------------------
+    |
+    | El plazo para anular en línea es el día 7 del mes siguiente a la
+    | emisión, corrido al siguiente día hábil (Res. NAC-DGERCGC25-00000014,
+    | Art. 3), más 5 días hábiles de aceptación del receptor en retenciones
+    | y notas de crédito/débito (Art. 4). Solo se descuentan los fines de
+    | semana: el margen absorbe los feriados (nacionales o locales) y el
+    | retraso del SRI en reflejar la anulación.
+    |
+    */
+
+    'anulacion' => [
+        'margen_dias_habiles' => env('SRI_ANULACION_MARGEN_DIAS_HABILES', 2),
     ],
 
     /*

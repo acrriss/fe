@@ -781,8 +781,15 @@ corresponde el evento.
 
 ### Los eventos disponibles
 
-Son cinco: `comprobante.autorizado`, `comprobante.devuelto`,
-`comprobante.no_autorizado`, `comprobante.fallido` y `certificado.por_vencer`.
+Son ocho: `comprobante.autorizado`, `comprobante.devuelto`,
+`comprobante.no_autorizado`, `comprobante.fallido`, `comprobante.anulado`,
+`comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida` y
+`certificado.por_vencer`.
+
+Los tres de anulación notifican cómo terminó una anulación en curso. El SRI
+no ofrece un servicio para anular, así que la anulación se hace en SRI en
+Línea y el servicio la concilia consultando el estado del comprobante en el
+SRI. El campo `anulacion` del comprobante muestra en qué punto está.
 
 Queremos llamar tu atención especialmente sobre el último. Suscribirte a
 `certificado.por_vencer` es la manera más sencilla de evitar uno de los

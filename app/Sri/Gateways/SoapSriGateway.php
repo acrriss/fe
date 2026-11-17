@@ -7,6 +7,7 @@ use App\Sri\Enums\Ambiente;
 use App\Sri\Respuestas\MensajeSri;
 use App\Sri\Respuestas\RespuestaAutorizacion;
 use App\Sri\Respuestas\RespuestaRecepcion;
+use App\Sri\Respuestas\RespuestaValidez;
 use App\Sri\Support\Payload;
 use App\Sri\ValueObjects\ClaveAcceso;
 use Carbon\CarbonImmutable;
@@ -35,6 +36,30 @@ class SoapSriGateway implements SriGateway
             ->__soapCall('autorizacionComprobante', [['claveAccesoComprobante' => (string) $claveAcceso]]);
 
         return $this->parseAutorizacion(self::objeto(data_get($respuesta, 'RespuestaAutorizacionComprobante')));
+    }
+
+    public function consultarEstado(ClaveAcceso $claveAcceso, Ambiente $ambiente): RespuestaValidez
+    {
+        $respuesta = $this->cliente('consulta', $ambiente)
+            ->__soapCall('consultarEstadoAutorizacionComprobante', [['claveAcceso' => (string) $claveAcceso]]);
+
+        return $this->parseValidez(self::objeto(data_get($respuesta, 'EstadoAutorizacionComprobante')));
+    }
+
+    /**
+     * Si la consulta falla, el SRI no trae `estadoAutorizacion`: el
+     * resultado va en `estadoConsulta` (RECHAZADA), §8.
+     */
+    public function parseValidez(stdClass $respuesta): RespuestaValidez
+    {
+        $estado = self::texto(data_get($respuesta, 'estadoAutorizacion'));
+        $fecha = self::texto(data_get($respuesta, 'fechaAutorizacion'));
+
+        return new RespuestaValidez(
+            estado: $estado !== '' ? $estado : self::texto(data_get($respuesta, 'estadoConsulta')),
+            fechaAutorizacion: $fecha !== '' ? CarbonImmutable::parse($fecha) : null,
+            mensajes: $this->parseMensajes(data_get($respuesta, 'mensajes')),
+        );
     }
 
     public function parseRecepcion(stdClass $respuesta): RespuestaRecepcion
