@@ -48,11 +48,12 @@ info:
     En vez de hacer polling, registra un endpoint HTTPS y recibe los
     eventos `comprobante.autorizado`, `comprobante.devuelto`,
     `comprobante.no_autorizado`, `comprobante.fallido`,
-    `comprobante.anulado`, `comprobante.anulacion_sin_efecto`,
-    `comprobante.anulacion_vencida` y `certificado.por_vencer`. Los tres
-    de anulación notifican el desenlace de una anulación en curso, que fe
-    concilia con la consulta de validez del SRI (el SRI no tiene un
-    servicio para anular: se anula en SRI en Línea).
+    `comprobante.anulacion_solicitada`, `comprobante.anulado`,
+    `comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida` y
+    `certificado.por_vencer`. Los de anulación notifican la solicitud
+    (venga de la API o del panel) y su desenlace, que fe concilia con la
+    consulta de validez del SRI (el SRI no tiene un servicio para anular:
+    se anula en SRI en Línea).
 
     Un endpoint de **partner** recibe los eventos de todos sus
     contribuyentes gestionados; uno de **contribuyente**, solo los suyos.
@@ -578,6 +579,71 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
+  /comprobantes/{id}/anular:
+    post:
+      summary: Avisar la anulación de un comprobante autorizado
+      description: >
+        El SRI no ofrece un servicio para anular: el emisor anula el
+        comprobante en SRI en Línea, y este endpoint avisa a fe para que
+        concilie el resultado con la consulta de validez del SRI. fe
+        consulta en el acto: si el emisor ya lo anuló en el portal, la
+        respuesta llega `anulado`; si no, la anulación queda en curso y su
+        desenlace se notifica por webhook (`comprobante.anulado`,
+        `comprobante.anulacion_sin_efecto` o `comprobante.anulacion_vencida`).
+        Al registrar la solicitud se publica `comprobante.anulacion_solicitada`;
+        también cuando se pide desde el panel.
+        El orden no importa: se puede avisar antes o después de anular en el
+        portal.
+
+
+        Reglas (Res. NAC-DGERCGC25-00000014, reformada por la
+        NAC-DGERCGC25-00000017): se anula en línea hasta el día 7 del mes
+        siguiente a la emisión (Art. 3); pasado ese plazo, una factura o
+        liquidación solo se anula con nota de crédito, y una retención o un
+        documento complementario ya no se anula (Art. 2). Una factura a
+        consumidor final no se anula nunca, ni con nota de crédito. Las
+        retenciones y las notas de crédito y débito necesitan que el
+        receptor acepte en 5 días hábiles (Art. 4); mientras tanto quedan
+        `pendiente_de_anular`. Las facturas y liquidaciones se anulan sin
+        aceptación.
+
+
+        Es idempotente: repetir el aviso de una anulación en curso devuelve
+        su estado actual. Una anulación `sin_efecto` puede avisarse de nuevo
+        mientras siga en plazo. No lleva cuerpo.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/XContribuyente'
+      responses:
+        '200':
+          description: El SRI ya reporta el comprobante anulado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Comprobante' }
+        '202':
+          description: >
+            Anulación en curso (`solicitada` o `pendiente_de_anular`); el
+            desenlace llega por webhook.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Comprobante' }
+        '404':
+          description: No existe el comprobante (o pertenece a otro contribuyente).
+        '409':
+          description: El comprobante no está autorizado, o ya está anulado.
+        '422':
+          description: >
+            La normativa no permite anularlo: factura a consumidor final, o
+            fuera de plazo. El mensaje indica la alternativa, si la hay.
   /comprobantes/{id}/ride:
     get:
       summary: Descargar el RIDE (PDF) de un comprobante autorizado
@@ -1006,6 +1072,7 @@ components:
         - comprobante.devuelto
         - comprobante.no_autorizado
         - comprobante.fallido
+        - comprobante.anulacion_solicitada
         - comprobante.anulado
         - comprobante.anulacion_sin_efecto
         - comprobante.anulacion_vencida

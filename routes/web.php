@@ -46,6 +46,8 @@ Route::middleware('auth')->group(function () {
             ->name('comprobantes.ride');
         Route::get('comprobantes/{comprobante}/xml', DescargarXmlController::class)
             ->name('comprobantes.xml');
+        Route::post('comprobantes/{comprobante}/anular', Panel\AnularComprobanteController::class)
+            ->name('comprobantes.anular');
 
         Route::get('tokens', [Panel\TokensController::class, 'index'])->name('tokens');
         Route::post('tokens', [Panel\TokensController::class, 'store'])->name('tokens.store');

@@ -520,6 +520,51 @@ Para ahorrarte el trabajo de mantener esta tabla en tu código, cada comprobante
 incluye un campo booleano llamado `estadoFinal`. Cuando su valor es `false`,
 significa simplemente que conviene volver a consultar más adelante.
 
+### Cómo anular un comprobante autorizado
+
+El SRI no ofrece ningún servicio para anular comprobantes: la anulación se hace
+siempre en **SRI en Línea** (Facturación Electrónica → Anulación de
+comprobantes). Lo que sí puedes hacer es avisarnos con
+`POST /api/v1/comprobantes/{id}/anular`, sin cuerpo. Desde ese momento
+consultamos el estado del comprobante en el SRI hasta saber cómo terminó, y te
+lo notificamos por webhook. Puedes avisarnos antes o después de anularlo en el
+portal: el orden no importa. El contribuyente también puede pedir la anulación
+desde el panel web; en ese caso recibes los mismos eventos, empezando por
+`comprobante.anulacion_solicitada`.
+
+Si ya lo anulaste en el portal, la respuesta es un `200` y el comprobante llega
+con `anulacion.estado` en `anulado`. Si no, recibes un `202` y la anulación
+queda en curso. El campo `anulacion` del comprobante recorre estos estados:
+
+| `anulacion.estado` | Qué significa |
+|---|---|
+| `solicitada` | Nos avisaste, pero el SRI todavía ve el comprobante autorizado. |
+| `pendiente_de_anular` | El SRI espera que el receptor acepte la anulación. |
+| `anulado` | El SRI lo reporta anulado. Llega el evento `comprobante.anulado`. |
+| `sin_efecto` | El receptor rechazó la anulación o no respondió a tiempo. El comprobante sigue válido. Llega `comprobante.anulacion_sin_efecto`. |
+| `vencida` | Pasó el plazo sin que el SRI registrara la anulación. Llega `comprobante.anulacion_vencida`. |
+
+Las reglas las fija la Resolución NAC-DGERCGC25-00000014, reformada por la
+NAC-DGERCGC25-00000017:
+
+- **El plazo** para anular en línea vence el día 7 del mes siguiente a la
+  emisión (el siguiente día hábil si cae en feriado o fin de semana). Pasado
+  ese día, una factura o una liquidación de compra solo puede anularse con una
+  nota de crédito, y una retención o un documento complementario ya no puede
+  anularse. Si nos avisas fuera de plazo, respondemos con un `422` que te
+  indica la alternativa.
+- **Una factura a consumidor final** no se puede anular una vez transmitida al
+  SRI, ni siquiera con nota de crédito. También responde `422`.
+- **La aceptación del receptor** solo se exige en retenciones, notas de crédito
+  y notas de débito: tiene 5 días hábiles para aceptar o rechazar. Mientras
+  tanto, el comprobante está `pendiente_de_anular`. Las facturas y las
+  liquidaciones de compra se anulan al instante, sin aceptación.
+
+Solo se anulan comprobantes `autorizado`: con cualquier otro estado, o si ya
+está anulado, respondemos con un `409`. Repetir el aviso de una anulación en
+curso no tiene efecto, y una anulación que quedó `sin_efecto` puede volver a
+avisarse mientras siga en plazo.
+
 ---
 
 ## 9. La idempotencia, tu red de seguridad
@@ -781,18 +826,23 @@ corresponde el evento.
 
 ### Los eventos disponibles
 
-Son ocho: `comprobante.autorizado`, `comprobante.devuelto`,
-`comprobante.no_autorizado`, `comprobante.fallido`, `comprobante.anulado`,
+Son nueve: `comprobante.autorizado`, `comprobante.devuelto`,
+`comprobante.no_autorizado`, `comprobante.fallido`,
+`comprobante.anulacion_solicitada`, `comprobante.anulado`,
 `comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida` y
 `certificado.por_vencer`.
 
-Los tres de anulación notifican cómo terminó una anulación en curso. El SRI
+Los de anulación notifican que se pidió anular un comprobante y cómo terminó
+esa anulación. La solicitud puede llegar por la API o desde el panel web, así
+que conviene que te suscribas a `comprobante.anulacion_solicitada` aunque las
+anulaciones las inicie siempre tu sistema. El SRI
 no ofrece un servicio para anular, así que la anulación se hace en SRI en
 Línea y el servicio la concilia consultando el estado del comprobante en el
-SRI. El campo `anulacion` del comprobante muestra en qué punto está.
+SRI. El campo `anulacion` del comprobante muestra en qué punto está; el
+flujo completo está en la sección 8.
 
-Queremos llamar tu atención especialmente sobre el último. Suscribirte a
-`certificado.por_vencer` es la manera más sencilla de evitar uno de los
+Queremos llamar tu atención especialmente sobre `certificado.por_vencer`.
+Suscribirte a él es la manera más sencilla de evitar uno de los
 incidentes más frustrantes y más caros que existen en este ámbito: un
 certificado que caduca un viernes por la tarde y deja a un negocio sin poder
 facturar durante todo el fin de semana.
@@ -931,6 +981,7 @@ Y si el comprobante no existe, o su XML ya no está disponible, recibirás un
 | `GET` | `/comprobantes` | Listar emisiones (filtros `external_id` y `estado`) |
 | `GET` | `/comprobantes/{id}` | Consultar el estado de una emisión |
 | `POST` | `/comprobantes/{id}/reintentar` | Reenviar un comprobante rechazado |
+| `POST` | `/comprobantes/{id}/anular` | Avisar la anulación hecha (o por hacer) en SRI en Línea |
 | `GET` | `/comprobantes/{id}/ride` | Descargar el PDF |
 | `GET`·`POST`·`DELETE` | `/webhooks`, `/webhooks/{id}` | Gestionar los endpoints de webhook |
 | `GET` | `/webhooks/{id}/entregas` | Auditar las entregas realizadas |

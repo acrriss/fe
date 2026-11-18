@@ -36,6 +36,20 @@ final class PlazoAnulacion
     }
 
     /**
+     * Hasta cuándo fe acepta que se le avise una anulación: el límite en
+     * línea más el margen configurado. Es permisivo a propósito, porque
+     * los feriados no se calculan y un día 7 feriado corre el plazo. Si
+     * ya no procede, el SRI no la registra y la conciliación la da por
+     * vencida.
+     */
+    public static function limiteParaSolicitar(CarbonInterface $emitidoEn): CarbonImmutable
+    {
+        return self::limiteEnLinea($emitidoEn)
+            ->addWeekdays(config()->integer('sri.anulacion.margen_dias_habiles'))
+            ->endOfDay();
+    }
+
+    /**
      * Hasta cuándo puede el SRI reflejar la anulación: el límite en línea,
      * más los 5 días hábiles que tiene el receptor para aceptarla cuando
      * el tipo lo exige (Art. 4), más el margen configurado. Pasado este

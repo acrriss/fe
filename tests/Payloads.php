@@ -111,6 +111,27 @@ function payload_factura(?string $codigoAuxiliar = null, ?string $placa = null, 
 }
 
 /**
+ * Factura a un comprador con RUC. A diferencia de la de consumidor final
+ * (payload_factura), esta sí se puede anular (Res.
+ * NAC-DGERCGC25-00000014, Art. 3).
+ *
+ * @return array<string, mixed>
+ */
+function payload_factura_a_comprador_identificado(): array
+{
+    $payload = payload_factura();
+
+    $payload['infoFactura'] = [
+        ...$payload['infoFactura'],
+        'tipoIdentificacionComprador' => '04',
+        'razonSocialComprador' => 'CLIENTE S.A.',
+        'identificacionComprador' => '1713328506001',
+    ];
+
+    return $payload;
+}
+
+/**
  * Factura con un producto al 15 % y otro al 0 %: la venta típica del POS,
  * con los dos bloques de subtotales del RIDE poblados.
  *

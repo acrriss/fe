@@ -4,9 +4,15 @@ use App\Models\Comprobante;
 use App\Models\Contribuyente;
 use App\Models\Plan;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
+use App\Models\WebhookEntrega;
+use App\Sri\Contracts\SriGateway;
+use App\Sri\Enums\EstadoAnulacion;
 use App\Sri\Enums\RegimenRimpe;
+use App\Sri\Gateways\FakeSriGateway;
 use App\Sri\Ride\LogoRide;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -271,5 +277,81 @@ describe('configuración', function () {
                 ->where('contribuyente.tiene_certificado', true)
                 ->where('contribuyente.ruc', $contribuyente->ruc),
         );
+    });
+});
+
+describe('anulación', function () {
+    beforeEach(function () {
+        $this->gateway = new FakeSriGateway;
+        $this->app->instance(SriGateway::class, $this->gateway);
+        Queue::fake();
+    });
+
+    it('el listado indica el estado de la anulación y si se puede pedir', function () {
+        $contribuyente = entrar_al_panel();
+        Comprobante::factory()->autorizado()->create(['contribuyente_id' => $contribuyente->id]);
+        Comprobante::factory()->conAnulacion(EstadoAnulacion::PendienteDeAnular)->create(['contribuyente_id' => $contribuyente->id]);
+        Comprobante::factory()->create(['contribuyente_id' => $contribuyente->id]);
+
+        $this->get(route('panel.comprobantes'))->assertInertia(
+            fn (Assert $page) => $page
+                // los más recientes primero
+                ->where('comprobantes.data.0.anulacion', null)
+                ->where('comprobantes.data.0.anulable', false)
+                ->where('comprobantes.data.1.anulacion', 'pendiente_de_anular')
+                ->where('comprobantes.data.1.anulable', false)
+                ->where('comprobantes.data.2.anulacion', null)
+                ->where('comprobantes.data.2.anulable', true),
+        );
+    });
+
+    it('anular desde el panel usa el mismo caso de uso que la API y notifica al integrador', function () {
+        $contribuyente = entrar_al_panel();
+        WebhookEndpoint::factory()->deContribuyente($contribuyente)->create();
+        $comprobante = Comprobante::factory()->autorizado()->create(['contribuyente_id' => $contribuyente->id]);
+
+        $this->from(route('panel.comprobantes'))
+            ->post(route('panel.comprobantes.anular', $comprobante))
+            ->assertRedirect(route('panel.comprobantes'))
+            ->assertSessionHas('exito', fn (string $mensaje): bool => str_contains($mensaje, 'SRI en Línea'));
+
+        expect($comprobante->refresh()->anulacion)->toBe(EstadoAnulacion::Solicitada)
+            ->and($this->gateway->consultasDeValidez)->toBe([$comprobante->clave_acceso])
+            ->and(WebhookEntrega::sole()->evento)->toBe('comprobante.anulacion_solicitada');
+    });
+
+    it('avisa en el acto si el SRI ya lo reporta anulado', function () {
+        $contribuyente = entrar_al_panel();
+        $comprobante = Comprobante::factory()->autorizado()->create(['contribuyente_id' => $contribuyente->id]);
+        $this->gateway->responderValidez($comprobante->clave_acceso, 'ANULADO');
+
+        $this->from(route('panel.comprobantes'))
+            ->post(route('panel.comprobantes.anular', $comprobante))
+            ->assertSessionHas('exito', "Comprobante {$comprobante->secuencial} anulado en el SRI.");
+    });
+
+    it('muestra el motivo si la normativa no permite anularlo', function () {
+        $contribuyente = entrar_al_panel();
+        $comprobante = Comprobante::factory()->autorizado()->create([
+            'contribuyente_id' => $contribuyente->id,
+            'emitido_en' => now()->subMonths(3)->toDateString(),
+        ]);
+
+        $this->from(route('panel.comprobantes'))
+            ->post(route('panel.comprobantes.anular', $comprobante))
+            ->assertRedirect(route('panel.comprobantes'))
+            ->assertSessionHasErrors('anulacion');
+
+        expect(session('errors')->first('anulacion'))->toContain('Emita una nota de crédito')
+            ->and($comprobante->refresh()->anulacion)->toBeNull();
+    });
+
+    it('no anula comprobantes ajenos', function () {
+        $ajeno = Comprobante::factory()->autorizado()->create();
+        entrar_al_panel();
+
+        $this->post(route('panel.comprobantes.anular', $ajeno))->assertNotFound();
+
+        expect($ajeno->refresh()->anulacion)->toBeNull();
     });
 });

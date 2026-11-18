@@ -15,6 +15,7 @@ enum EventoWebhook: string
     case ComprobanteDevuelto = 'comprobante.devuelto';
     case ComprobanteNoAutorizado = 'comprobante.no_autorizado';
     case ComprobanteFallido = 'comprobante.fallido';
+    case AnulacionSolicitada = 'comprobante.anulacion_solicitada';
     case ComprobanteAnulado = 'comprobante.anulado';
     case AnulacionSinEfecto = 'comprobante.anulacion_sin_efecto';
     case AnulacionVencida = 'comprobante.anulacion_vencida';
@@ -36,12 +37,14 @@ enum EventoWebhook: string
     }
 
     /**
-     * Evento que corresponde a un desenlace de la anulación (null mientras
-     * sigue en curso: solicitada o pendiente de anular no se notifican).
+     * Evento que corresponde a un estado de la anulación. La solicitud se
+     * notifica porque puede venir del panel y no del integrador; el paso a
+     * pendiente de anular no se notifica.
      */
     public static function porAnulacion(EstadoAnulacion $anulacion): ?self
     {
         return match ($anulacion) {
+            EstadoAnulacion::Solicitada => self::AnulacionSolicitada,
             EstadoAnulacion::Anulado => self::ComprobanteAnulado,
             EstadoAnulacion::SinEfecto => self::AnulacionSinEfecto,
             EstadoAnulacion::Vencida => self::AnulacionVencida,

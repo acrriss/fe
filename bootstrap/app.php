@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Sri\Exceptions\AnulacionNoPermitida;
 use App\Sri\Exceptions\ClaveAccesoRegistrada;
 use App\Sri\Exceptions\DatoInvalido;
 use Illuminate\Foundation\Application;
@@ -48,6 +49,20 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => $excepcion->getMessage(),
                     'errors' => ['comprobante' => [$excepcion->getMessage()]],
                 ], 422);
+            }
+
+            return null;
+        });
+
+        // Una anulación que la normativa no permite es un 422 accionable; si
+        // es por el estado del comprobante (no autorizado, ya anulado), un
+        // conflicto con el recurso (409).
+        $exceptions->render(function (AnulacionNoPermitida $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $excepcion->getMessage(),
+                    'errors' => ['anulacion' => [$excepcion->getMessage()]],
+                ], $excepcion->porEstado ? 409 : 422);
             }
 
             return null;
