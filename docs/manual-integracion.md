@@ -401,9 +401,10 @@ tratarlas de forma distinta porque su origen y su solución son diferentes.
 Se manifiesta como una respuesta `422` y se produce **antes** de que el servicio
 llegue a comunicarse con el SRI. Corresponde a datos que incumplen la ficha
 técnica: un RUC mal formado, una fecha que no respeta el formato `dd/mm/aaaa`,
-un tipo de identificación desconocido, un dígito verificador incorrecto o un
-bloque de información ausente. El cuerpo de la respuesta incluye un objeto
-`errors` con el detalle de cada problema.
+un tipo de identificación desconocido, un dígito verificador incorrecto, un
+bloque de información ausente o una nota de crédito que la normativa no admite
+(sección 8, "Cómo anular un comprobante autorizado"). El cuerpo de la respuesta
+incluye un objeto `errors` con el detalle de cada problema.
 
 Estos casos son, casi siempre, defectos de tu integración. Te recomendamos
 registrarlos en tu sistema de logs junto con el payload que los provocó y
@@ -554,7 +555,14 @@ NAC-DGERCGC25-00000017:
   anularse. Si nos avisas fuera de plazo, respondemos con un `422` que te
   indica la alternativa.
 - **Una factura a consumidor final** no se puede anular una vez transmitida al
-  SRI, ni siquiera con nota de crédito. También responde `422`.
+  SRI, ni siquiera con nota de crédito. También responde `422`. Por la misma
+  regla, al emitir una nota de crédito respondemos `422` si su comprador es
+  consumidor final (`07`), que el SRI rechaza con el error 69, o si modifica
+  una factura a consumidor final que emitiste con este servicio. El SRI no
+  verifica este último caso: autoriza la nota si el comprador viene
+  identificado. Nosotros lo detectamos solo con las facturas que emitimos, a
+  partir de `numDocModificado` y `fechaEmisionDocSustento`, así que conviene
+  que ambos sean exactos.
 - **La aceptación del receptor** solo se exige en retenciones, notas de crédito
   y notas de débito: tiene 5 días hábiles para aceptar o rechazar. Mientras
   tanto, el comprobante está `pendiente_de_anular`. Las facturas y las

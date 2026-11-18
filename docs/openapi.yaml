@@ -476,7 +476,11 @@ paths:
           description: >
             Payload inválido (incluida una `claveAcceso` mal formada o que no
             corresponde al comprobante), o (en modalidad síncrona) el SRI
-            devolvió o no autorizó el comprobante.
+            devolvió o no autorizó el comprobante. También es 422, antes de
+            enviarla al SRI, una nota de crédito que la normativa no admite:
+            con comprador consumidor final (`07`), o que modifica una factura
+            a consumidor final emitida por este servicio (Res.
+            NAC-DGERCGC25-00000014, Art. 3).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
@@ -1352,10 +1356,17 @@ components:
         fechaEmision: { type: string, description: 'dd/mm/aaaa.' }
         dirEstablecimiento: { type: string }
         obligadoContabilidad: { type: string, enum: ['SI', 'NO'] }
-        tipoIdentificacionComprador: { type: string }
+        tipoIdentificacionComprador: { type: string, description: 'No admite 07 (consumidor final): el SRI no autoriza notas de crédito a consumidor final.' }
         razonSocialComprador: { type: string }
         identificacionComprador: { type: string }
-        codDocModificado: { type: string, description: 'Tipo del documento que se modifica (01 = factura).' }
+        codDocModificado:
+          type: string
+          description: >
+            Tipo del documento que se modifica (01 = factura). Una factura a
+            consumidor final no admite nota de crédito (Res.
+            NAC-DGERCGC25-00000014, Art. 3). El SRI no lo valida; este
+            servicio sí, con las facturas que emitió: las identifica por
+            `numDocModificado` y `fechaEmisionDocSustento`, y responde 422.
         numDocModificado: { type: string, example: 001-001-000000001 }
         fechaEmisionDocSustento: { type: string, description: 'dd/mm/aaaa.' }
         totalSinImpuestos: { type: string }

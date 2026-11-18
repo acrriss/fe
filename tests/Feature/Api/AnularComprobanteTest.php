@@ -1,12 +1,9 @@
 <?php
 
 use App\Models\Comprobante;
-use App\Models\Contribuyente;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookEntrega;
-use App\Sri\Actions\ConstruirXml;
 use App\Sri\Contracts\SriGateway;
-use App\Sri\Data\Factura\FacturaData;
 use App\Sri\Enums\EstadoAnulacion;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\TipoComprobante;
@@ -33,33 +30,13 @@ beforeEach(function () {
     $this->contribuyente = actuar_como_contribuyente();
 });
 
-/**
- * Comprobante autorizado del contribuyente autenticado, con su XML.
- *
- * @param  array<string, mixed>  $atributos
- */
-function comprobante_autorizado(Contribuyente $contribuyente, array $payload, array $atributos = []): Comprobante
-{
-    $comprobante = Comprobante::factory()->autorizado()->create([
-        'contribuyente_id' => $contribuyente->id,
-        ...$atributos,
-    ]);
-
-    $factura = FacturaData::from($payload);
-    $factura->infoTributaria->claveAcceso = clave_acceso_de_prueba();
-    Storage::put("comprobantes/{$comprobante->clave_acceso}.xml", ConstruirXml::render($factura));
-    $comprobante->update(['xml_path' => "comprobantes/{$comprobante->clave_acceso}.xml"]);
-
-    return $comprobante;
-}
-
 function anular(Comprobante $comprobante): TestResponse
 {
     return test()->postJson(route('api.v1.comprobantes.anular', $comprobante));
 }
 
 it('responde 202 con la anulación solicitada mientras el SRI aún lo ve autorizado', function () {
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
 
     anular($comprobante)
         ->assertAccepted()
@@ -73,7 +50,7 @@ it('responde 202 con la anulación solicitada mientras el SRI aún lo ve autoriz
 
 it('responde 200 anulado si el emisor ya lo anuló en SRI en Línea, y lo notifica', function () {
     WebhookEndpoint::factory()->deContribuyente($this->contribuyente)->create();
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
     $this->gateway->responderValidez($comprobante->clave_acceso, 'ANULADO');
 
     anular($comprobante)
@@ -86,7 +63,7 @@ it('responde 200 anulado si el emisor ya lo anuló en SRI en Línea, y lo notifi
 
 it('publica comprobante.anulacion_solicitada al registrar la solicitud', function () {
     WebhookEndpoint::factory()->deContribuyente($this->contribuyente)->create();
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
 
     anular($comprobante)->assertAccepted();
 
@@ -98,7 +75,7 @@ it('publica comprobante.anulacion_solicitada al registrar la solicitud', functio
 
 it('no vuelve a publicar la solicitud al repetir el aviso de una anulación en curso', function () {
     WebhookEndpoint::factory()->deContribuyente($this->contribuyente)->create();
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
 
     anular($comprobante)->assertAccepted();
     anular($comprobante)->assertAccepted();
@@ -108,7 +85,7 @@ it('no vuelve a publicar la solicitud al repetir el aviso de una anulación en c
 
 it('una solicitud rechazada por la normativa no publica nada', function () {
     WebhookEndpoint::factory()->deContribuyente($this->contribuyente)->create();
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura());
 
     anular($comprobante)->assertUnprocessable();
 
@@ -116,7 +93,7 @@ it('una solicitud rechazada por la normativa no publica nada', function () {
 });
 
 it('queda solicitada si el SRI no responde: la conciliación programada la sigue', function () {
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
     $this->gateway->fallarConsultaDeValidez($comprobante->clave_acceso);
 
     anular($comprobante)->assertAccepted();
@@ -148,7 +125,7 @@ it('permite pedir de nuevo una anulación que quedó sin efecto', function () {
 });
 
 it('rechaza con 422 la factura a consumidor final (Art. 3)', function () {
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura());
 
     anular($comprobante)
         ->assertUnprocessable()
@@ -159,7 +136,7 @@ it('rechaza con 422 la factura a consumidor final (Art. 3)', function () {
 });
 
 it('rechaza con 422 fuera de plazo y sugiere la nota de crédito en una factura', function () {
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
 
     // límite 7/12 + margen de 2 días hábiles
     $this->travelTo('2026-12-10 00:00:01');
@@ -183,7 +160,7 @@ it('fuera de plazo, una retención ya no tiene alternativa: solo se anula en lí
 });
 
 it('acepta el aviso dentro del margen posterior al día 7, por si fue feriado', function () {
-    $comprobante = comprobante_autorizado($this->contribuyente, payload_factura_a_comprador_identificado());
+    $comprobante = factura_autorizada($this->contribuyente, payload_factura_a_comprador_identificado());
     $this->travelTo('2026-12-09 18:00:00');
 
     anular($comprobante)->assertAccepted();
