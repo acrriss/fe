@@ -61,7 +61,25 @@ describe('aprovisionamiento (§11)', function () {
         'vacío' => [[]],
         'ruc malformado' => [['ruc' => '123', 'razon_social' => 'X']],
         'sin razón social' => [['ruc' => '0992479248001']],
+        'razón social de 301' => [['ruc' => '0992479248001', 'razon_social' => str_repeat('A', 301)]],
+        'nombre comercial de 301' => [['ruc' => '0992479248001', 'razon_social' => 'X', 'nombre_comercial' => str_repeat('A', 301)]],
+        'dirección matriz de 301' => [['ruc' => '0992479248001', 'razon_social' => 'X', 'dir_matriz' => str_repeat('A', 301)]],
     ]);
+
+    it('acepta razón social, nombre comercial y dirección matriz de 300 caracteres, como la ficha técnica', function () {
+        actuar_como_partner();
+        $largo = str_repeat('A', 300);
+
+        $this->postJson(route('api.partner.v1.contribuyentes.aprovisionar'), [
+            'ruc' => '0992479248001',
+            'razon_social' => $largo,
+            'nombre_comercial' => $largo,
+            'dir_matriz' => $largo,
+        ])->assertCreated()
+            ->assertJsonPath('data.razonSocial', $largo)
+            ->assertJsonPath('data.nombreComercial', $largo)
+            ->assertJsonPath('data.dirMatriz', $largo);
+    });
 });
 
 describe('listado de gestionados', function () {

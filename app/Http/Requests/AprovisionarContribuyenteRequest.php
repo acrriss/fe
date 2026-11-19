@@ -22,9 +22,9 @@ class AprovisionarContribuyenteRequest extends FormRequest
     {
         return [
             'ruc' => ['required', 'string'],
-            'razon_social' => ['required', 'string', 'max:255'],
-            'nombre_comercial' => ['nullable', 'string', 'max:255'],
-            'dir_matriz' => ['nullable', 'string', 'max:255'],
+            'razon_social' => ['required', 'string', 'max:300'],
+            'nombre_comercial' => ['nullable', 'string', 'max:300'],
+            'dir_matriz' => ['nullable', 'string', 'max:300'],
             'limite_mensual' => ['nullable', 'integer', 'min:1'],
             ...$this->reglasLeyendasEmisor(),
         ];

@@ -779,9 +779,9 @@ paths:
               required: [ruc, razon_social]
               properties:
                 ruc: { type: string, description: 13 dígitos. }
-                razon_social: { type: string, maxLength: 255 }
-                nombre_comercial: { type: string, maxLength: 255 }
-                dir_matriz: { type: string, maxLength: 255 }
+                razon_social: { type: string, maxLength: 300 }
+                nombre_comercial: { type: string, maxLength: 300 }
+                dir_matriz: { type: string, maxLength: 300 }
                 limite_mensual:
                   type: [integer, 'null']
                   minimum: 1
@@ -882,9 +882,9 @@ paths:
             schema:
               type: object
               properties:
-                razon_social: { type: string, maxLength: 255 }
-                nombre_comercial: { type: [string, 'null'], maxLength: 255 }
-                dir_matriz: { type: [string, 'null'], maxLength: 255 }
+                razon_social: { type: string, maxLength: 300 }
+                nombre_comercial: { type: [string, 'null'], maxLength: 300 }
+                dir_matriz: { type: [string, 'null'], maxLength: 300 }
                 limite_mensual: { type: [integer, 'null'], minimum: 1 }
                 agente_retencion_resolucion:
                   type: [string, 'null']
