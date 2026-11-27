@@ -112,6 +112,18 @@ return [
     ],
 
     /*
+    |--------------------------------------------------------------------------
+    | Aviso de consumo de la cuota mensual
+    |--------------------------------------------------------------------------
+    */
+
+    'cuota' => [
+        // porcentajes de la cuota del plan en los que se avisa al
+        // contribuyente directo (una vez por umbral y por mes)
+        'umbrales_aviso' => [80, 100],
+    ],
+
+    /*
      * RUC del proveedor del sistema de facturación (Resolución
      * NAC-DGERCGC26-00000027, Art. 5). Se emite como un campoAdicional en
      * cada comprobante. Vacío = no se emite el campo, que es lo correcto

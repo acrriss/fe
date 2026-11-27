@@ -5,6 +5,7 @@ namespace App\Sri\Registro;
 use App\Models\Comprobante;
 use App\Models\Contribuyente;
 use App\Models\WebhookEndpoint;
+use App\Sri\Cuota\AvisarConsumoDeCuota;
 use App\Sri\Data\ComprobanteData;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\EventoWebhook;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Storage;
  */
 class RegistroDeEmision
 {
+    public function __construct(private AvisarConsumoDeCuota $avisarConsumoDeCuota) {}
+
     /**
      * La clave de acceso se recibe ya calculada y se persiste aquí, no al
      * completar el pipeline: así el 202 de la emisión asíncrona ya la
@@ -44,7 +47,7 @@ class RegistroDeEmision
         ?array $metadata = null,
     ): Comprobante {
         try {
-            return $this->insertar($comprobante, $contribuyente, $claveAcceso, $externalId, $metadata);
+            $registro = $this->insertar($comprobante, $contribuyente, $claveAcceso, $externalId, $metadata);
         } catch (UniqueConstraintViolationException $excepcion) {
             $existente = Comprobante::query()
                 ->where('clave_acceso', $claveAcceso->value)
@@ -61,6 +64,11 @@ class RegistroDeEmision
                 $existente->contribuyente_id === $contribuyente->id ? $existente->uuid : null,
             );
         }
+
+        // la emisión ya consume cuota al registrarse (emisionesDelMes)
+        ($this->avisarConsumoDeCuota)($contribuyente);
+
+        return $registro;
     }
 
     /**
