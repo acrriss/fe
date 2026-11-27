@@ -65,6 +65,23 @@ describe('campana del panel', function () {
                 ->count('campana.recientes', 0));
     });
 
+    it('la consulta periódica devuelve lo mismo que el prop compartido', function () {
+        $user = usuario_del_panel();
+        notificar_vinculacion($user);
+        notificar_vinculacion($user);
+        $user->notifications()->first()?->markAsRead();
+
+        $this->getJson(route('panel.notificaciones.campana'))
+            ->assertSuccessful()
+            ->assertExactJson($user->campana())
+            ->assertJsonPath('no_leidas', 1)
+            ->assertJsonCount(2, 'recientes');
+    });
+
+    it('la consulta periódica exige sesión', function () {
+        $this->getJson(route('panel.notificaciones.campana'))->assertUnauthorized();
+    });
+
     it('no ve las notificaciones de otros usuarios', function () {
         notificar_vinculacion(usuario_del_panel());
         usuario_del_panel();
@@ -155,6 +172,7 @@ describe('listado de notificaciones', function () {
                 ->component('Panel/Notificaciones')
                 ->count('notificaciones.data', 20)
                 ->where('notificaciones.total', 21)
+                ->where('notificaciones.links.0.label', '&laquo; Anterior')
                 ->where('notificaciones.data.0.leida', false));
     });
 
@@ -181,7 +199,9 @@ describe('aviso de vinculación solicitada', function () {
         expect($correo->subject)->toBe('POS Andino solicita emitir comprobantes a tu nombre')
             ->and($html)->toContain('POS Andino')
             ->toContain('Comercial Andina S.A.')
-            ->toContain(route('panel.configuracion'));
+            ->toContain(route('panel.configuracion'))
+            ->toContain('Todos los derechos reservados.')
+            ->not->toContain('All rights reserved.');
     });
 });
 

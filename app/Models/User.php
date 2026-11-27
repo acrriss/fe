@@ -55,6 +55,25 @@ class User extends Authenticatable
     }
 
     /**
+     * Lo que muestra la campana del panel: el contador de no leídas y las
+     * cinco más recientes. Lo comparten el prop `campana` y su consulta
+     * periódica.
+     *
+     * @return array{no_leidas: int, recientes: list<array{id: string, titulo: string, mensaje: string, url: string|null, leida: bool, creada_en: string|null}>}
+     */
+    public function campana(): array
+    {
+        return [
+            'no_leidas' => $this->unreadNotifications()->count(),
+            'recientes' => array_values($this->notifications()
+                ->limit(5)
+                ->get()
+                ->map(fn (Notificacion $notificacion): array => $notificacion->paraPanel())
+                ->all()),
+        ];
+    }
+
+    /**
      * The attributes that should be hidden for serialization.
      *
      * @var list<string>

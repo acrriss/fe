@@ -50,6 +50,8 @@ Route::middleware('auth')->group(function () {
             ->name('comprobantes.anular');
 
         Route::get('notificaciones', Panel\NotificacionesController::class)->name('notificaciones');
+        Route::get('notificaciones/campana', Panel\CampanaController::class)
+            ->name('notificaciones.campana');
         Route::post('notificaciones/leer', Panel\MarcarNotificacionesLeidasController::class)
             ->name('notificaciones.marcar-leidas');
         Route::post('notificaciones/{id}/abrir', Panel\AbrirNotificacionController::class)

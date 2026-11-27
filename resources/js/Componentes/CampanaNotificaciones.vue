@@ -1,6 +1,8 @@
 <script setup>
 import { Link, router, usePage } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+
+const INTERVALO_CONSULTA_MS = 60_000;
 
 const page = usePage();
 const campana = computed(() => page.props.campana);
@@ -8,6 +10,47 @@ const noLeidas = computed(() => campana.value?.no_leidas ?? 0);
 const recientes = computed(() => campana.value?.recientes ?? []);
 
 const abierta = ref(false);
+
+// Consulta periódica: un endpoint JSON propio (no un partial reload, que
+// volvería a ejecutar el controller de la página) y solo con la pestaña
+// visible. Si falla (sesión vencida, red), se ignora: la campana se
+// actualiza igual en la próxima navegación.
+const consultarCampana = async () => {
+    try {
+        const respuesta = await fetch('/panel/notificaciones/campana', {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+        });
+
+        if (respuesta.ok) {
+            router.replaceProp('campana', await respuesta.json());
+        }
+    } catch {
+        // sin conexión: se reintenta en el siguiente intervalo
+    }
+};
+
+let intervalo = null;
+
+const alCambiarVisibilidad = () => {
+    if (document.visibilityState === 'visible') {
+        consultarCampana();
+    }
+};
+
+onMounted(() => {
+    intervalo = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+            consultarCampana();
+        }
+    }, INTERVALO_CONSULTA_MS);
+    document.addEventListener('visibilitychange', alCambiarVisibilidad);
+});
+
+onUnmounted(() => {
+    clearInterval(intervalo);
+    document.removeEventListener('visibilitychange', alCambiarVisibilidad);
+});
 
 const cerrar = () => {
     abierta.value = false;
