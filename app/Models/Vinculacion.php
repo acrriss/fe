@@ -86,7 +86,11 @@ class Vinculacion extends Model
      */
     private function marcarNotificacionesLeidas(): void
     {
+        // acotar por destinatario usa el índice de `notifiable`; el filtro
+        // JSON solo recorre las notificaciones de esos usuarios
         Notificacion::query()
+            ->where('notifiable_type', (new User)->getMorphClass())
+            ->whereIn('notifiable_id', User::query()->where('contribuyente_id', $this->contribuyente_id)->select('id'))
             ->where('type', VinculacionSolicitada::class)
             ->where('data->vinculacion', $this->uuid)
             ->whereNull('read_at')

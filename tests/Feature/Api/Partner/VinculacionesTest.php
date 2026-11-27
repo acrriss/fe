@@ -5,6 +5,9 @@ use App\Models\Partner;
 use App\Models\User;
 use App\Models\Vinculacion;
 use App\Notifications\VinculacionSolicitada;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 
 describe('solicitud de vinculación (§11, 7d)', function () {
@@ -68,6 +71,58 @@ describe('solicitud de vinculación (§11, 7d)', function () {
             ->assertOk();
 
         Notification::assertSentToTimes($dueno, VinculacionSolicitada::class, 1);
+    });
+
+    it('ante dos solicitudes simultáneas crea una sola y notifica una vez', function () {
+        Notification::fake();
+        $directo = Contribuyente::factory()->create(['ruc' => '0992479248001']);
+        $dueno = User::factory()->create(['contribuyente_id' => $directo->id]);
+        $partner = actuar_como_partner();
+
+        // la petición concurrente confirma su solicitud justo después de que
+        // esta comprobara que no había ninguna pendiente (y antes de su
+        // insert)
+        $competidora = null;
+        $insertada = false;
+        DB::listen(function (QueryExecuted $consulta) use (&$competidora, &$insertada, $partner, $directo): void {
+            if ($insertada || ! str_starts_with($consulta->sql, 'select') || ! str_contains($consulta->sql, '"vinculaciones"')) {
+                return;
+            }
+
+            $insertada = true;
+            $competidora = Vinculacion::factory()->create([
+                'partner_id' => $partner->id,
+                'contribuyente_id' => $directo->id,
+            ]);
+        });
+
+        $this->postJson(route('api.partner.v1.vinculaciones.solicitar'), ['ruc' => '0992479248001'])
+            ->assertOk()
+            ->assertJsonPath('data.id', $competidora?->uuid);
+
+        expect(Vinculacion::count())->toBe(1);
+        Notification::assertNotSentTo($dueno, VinculacionSolicitada::class);
+    });
+
+    it('la BD admite una sola solicitud pendiente por partner y contribuyente', function () {
+        $pendiente = Vinculacion::factory()->create();
+        $par = ['partner_id' => $pendiente->partner_id, 'contribuyente_id' => $pendiente->contribuyente_id];
+
+        // las resueltas del mismo par no chocan entre sí
+        Vinculacion::factory()->rechazada()->count(2)->create($par);
+
+        expect(fn () => Vinculacion::factory()->create($par))
+            ->toThrow(UniqueConstraintViolationException::class);
+    });
+
+    it('tras resolver la solicitud, el partner puede pedirla de nuevo', function () {
+        $directo = Contribuyente::factory()->create(['ruc' => '0992479248001']);
+        $partner = actuar_como_partner();
+        Vinculacion::factory()->rechazada()->create(['partner_id' => $partner->id, 'contribuyente_id' => $directo->id]);
+
+        $this->postJson(route('api.partner.v1.vinculaciones.solicitar'), ['ruc' => '0992479248001'])
+            ->assertCreated()
+            ->assertJsonPath('data.estado', 'pendiente');
     });
 
     it('responde los errores de validación en español', function () {

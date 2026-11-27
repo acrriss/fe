@@ -6,6 +6,7 @@ use App\Models\Partner;
 use App\Models\User;
 use App\Models\Vinculacion;
 use App\Notifications\VinculacionSolicitada;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -206,6 +207,10 @@ describe('aviso de vinculación solicitada', function () {
 });
 
 describe('poda de notificaciones', function () {
+    it('la poda filtra por un read_at indexado', function () {
+        expect(Schema::hasIndex('notifications', ['read_at']))->toBeTrue();
+    });
+
     it('borra las leídas hace más de 90 días y conserva el resto', function () {
         $user = usuario_del_panel();
         foreach (range(1, 3) as $_) {

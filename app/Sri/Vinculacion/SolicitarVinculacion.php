@@ -14,27 +14,25 @@ use Illuminate\Support\Facades\Notification;
  * (§11, 7d). Único camino de creación, lo comparten la API y el panel del
  * partner: quien llama ya verificó que el contribuyente no es gestionado.
  *
- * Es idempotente: si ya hay una solicitud pendiente de ese partner se
- * devuelve la misma (`wasRecentlyCreated` en false) y no se vuelve a
- * notificar al dueño.
+ * Es idempotente, también ante solicitudes simultáneas: si ya hay una
+ * pendiente de ese partner se devuelve la misma (`wasRecentlyCreated` en
+ * false) y no se vuelve a notificar al dueño.
  */
 class SolicitarVinculacion
 {
     public function __invoke(Partner $partner, Contribuyente $contribuyente): Vinculacion
     {
-        $pendiente = $partner->vinculaciones()
-            ->where('contribuyente_id', $contribuyente->id)
-            ->where('estado', EstadoVinculacion::Pendiente)
-            ->first();
-
-        if ($pendiente !== null) {
-            return $pendiente;
-        }
-
-        $vinculacion = $partner->vinculaciones()->create([
+        // el índice único (partner, contribuyente, pendiente) resuelve la
+        // carrera: si otra petición la creó entre la búsqueda y el insert,
+        // firstOrCreate atrapa la violación y devuelve esa misma fila
+        $vinculacion = $partner->vinculaciones()->firstOrCreate([
             'contribuyente_id' => $contribuyente->id,
             'estado' => EstadoVinculacion::Pendiente,
         ]);
+
+        if (! $vinculacion->wasRecentlyCreated) {
+            return $vinculacion;
+        }
 
         Notification::send(
             $contribuyente->destinatariosDeNotificaciones(),
