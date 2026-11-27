@@ -25,6 +25,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string|null $password
  * @property int|null $cuota_mensual null = sin cuota (ilimitado)
  * @property int $limite_por_minuto
+ * @property string|null $cuota_avisada_periodo aaaa-mm del último aviso de consumo de la cuota pool
+ * @property int|null $cuota_avisada_umbral último umbral avisado (%) en ese mes
  */
 class Partner extends Authenticatable
 {

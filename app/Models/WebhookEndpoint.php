@@ -93,15 +93,16 @@ class WebhookEndpoint extends Model
     }
 
     /**
-     * Publica un evento dirigido solo a un partner (p. ej. la resolución
-     * de su solicitud de vinculación): no llega a los endpoints del
-     * contribuyente. `contribuyente.id` va null cuando el partner no
-     * gestiona ese contribuyente, para no exponer su id.
+     * Publica un evento dirigido solo a un partner (la resolución de su
+     * solicitud de vinculación, el consumo de su cuota pool): no llega a
+     * los endpoints del contribuyente. `contribuyente` es null en los
+     * eventos del propio partner, y su `id` va null cuando el partner no
+     * gestiona ese contribuyente, para no exponerlo.
      *
-     * @param  array{id: string|null, ruc: string}  $contribuyente
+     * @param  array{id: string|null, ruc: string}|null  $contribuyente
      * @param  array<string, mixed>  $datos
      */
-    public static function publicarAlPartner(EventoWebhook $evento, Partner $partner, array $contribuyente, array $datos): void
+    public static function publicarAlPartner(EventoWebhook $evento, Partner $partner, ?array $contribuyente, array $datos): void
     {
         self::entregar(
             self::suscritos($evento)->whereMorphedTo('suscriptor', $partner)->get(),
@@ -125,10 +126,10 @@ class WebhookEndpoint extends Model
      * Crea una entrega por endpoint y encola su envío firmado.
      *
      * @param  iterable<WebhookEndpoint>  $endpoints
-     * @param  array{id: string|null, ruc: string}  $contribuyente
+     * @param  array{id: string|null, ruc: string}|null  $contribuyente
      * @param  array<string, mixed>  $datos
      */
-    private static function entregar(iterable $endpoints, EventoWebhook $evento, array $contribuyente, array $datos): void
+    private static function entregar(iterable $endpoints, EventoWebhook $evento, ?array $contribuyente, array $datos): void
     {
         foreach ($endpoints as $endpoint) {
             $entrega = $endpoint->entregas()->create([
