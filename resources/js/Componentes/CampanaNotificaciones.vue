@@ -1,0 +1,99 @@
+<script setup>
+import { Link, router, usePage } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+
+const page = usePage();
+const campana = computed(() => page.props.campana);
+const noLeidas = computed(() => campana.value?.no_leidas ?? 0);
+const recientes = computed(() => campana.value?.recientes ?? []);
+
+const abierta = ref(false);
+
+const cerrar = () => {
+    abierta.value = false;
+};
+
+// abrir la marca leída en el servidor y redirige a su destino
+const abrirNotificacion = (notificacion) => {
+    cerrar();
+    router.post(`/panel/notificaciones/${notificacion.id}/abrir`);
+};
+
+const marcarTodasLeidas = () => router.post('/panel/notificaciones/leer', {}, { preserveScroll: true });
+</script>
+
+<template>
+    <div class="relative">
+        <button
+            type="button"
+            class="relative rounded-md p-1.5 text-gray-500 hover:bg-gray-50 hover:text-gray-900"
+            :aria-label="noLeidas ? `Notificaciones: ${noLeidas} sin leer` : 'Notificaciones'"
+            :aria-expanded="abierta"
+            @click="abierta = !abierta"
+        >
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+                <path
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"
+                />
+            </svg>
+            <span
+                v-if="noLeidas"
+                class="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white"
+                aria-hidden="true"
+            >
+                {{ noLeidas > 9 ? '9+' : noLeidas }}
+            </span>
+        </button>
+
+        <template v-if="abierta">
+            <!-- clic fuera del desplegable: lo cierra -->
+            <button type="button" class="fixed inset-0 z-10 cursor-default" aria-label="Cerrar notificaciones" @click="cerrar" />
+
+            <div class="absolute right-0 z-20 mt-2 w-80 rounded-lg border border-gray-200 bg-white shadow-lg">
+                <div class="flex items-center justify-between border-b border-gray-100 px-4 py-2">
+                    <p class="text-sm font-semibold text-gray-900">Notificaciones</p>
+                    <button
+                        v-if="noLeidas"
+                        type="button"
+                        class="text-xs text-indigo-700 hover:underline"
+                        @click="marcarTodasLeidas"
+                    >
+                        Marcar todas como leídas
+                    </button>
+                </div>
+
+                <ul v-if="recientes.length" class="max-h-96 divide-y divide-gray-100 overflow-y-auto">
+                    <li v-for="notificacion in recientes" :key="notificacion.id">
+                        <button
+                            type="button"
+                            class="block w-full px-4 py-3 text-left hover:bg-gray-50"
+                            :class="notificacion.leida ? '' : 'bg-indigo-50/50'"
+                            @click="abrirNotificacion(notificacion)"
+                        >
+                            <p class="flex items-center gap-2 text-sm font-medium text-gray-900">
+                                <span
+                                    v-if="!notificacion.leida"
+                                    class="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-700"
+                                >● Nueva</span>
+                                {{ notificacion.titulo }}
+                            </p>
+                            <p class="mt-0.5 text-xs text-gray-600">{{ notificacion.mensaje }}</p>
+                            <p class="mt-1 text-[11px] text-gray-400">{{ notificacion.creada_en }}</p>
+                        </button>
+                    </li>
+                </ul>
+                <p v-else class="px-4 py-6 text-center text-sm text-gray-500">No tienes notificaciones.</p>
+
+                <Link
+                    href="/panel/notificaciones"
+                    class="block border-t border-gray-100 px-4 py-2 text-center text-xs font-medium text-indigo-700 hover:bg-gray-50"
+                    @click="cerrar"
+                >
+                    Ver todas
+                </Link>
+            </div>
+        </template>
+    </div>
+</template>

@@ -18,5 +18,7 @@ Schedule::command('webhooks:certificados-por-vencer')->dailyAt('08:00');
 // así que cada 15 minutos basta para avisar al integrador a tiempo.
 Schedule::job(new ConciliarAnulacionesJob)->everyFifteenMinutes();
 
-// Poda de claves de idempotencia expiradas (ClaveIdempotencia, §11).
+// Poda de modelos Prunable: claves de idempotencia expiradas
+// (ClaveIdempotencia, §11) y notificaciones leídas hace más de 90 días
+// (Notificacion).
 Schedule::command('model:prune')->daily();

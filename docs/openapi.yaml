@@ -964,7 +964,9 @@ paths:
         dueño de la cuenta aprueba o rechaza desde su panel. Al aprobarse,
         el contribuyente pasa a ser gestionado por el partner (emisión
         on-behalf y cuota pool). Idempotente mientras la solicitud siga
-        pendiente. Consulte el estado con GET.
+        pendiente. Consulte el estado con GET. Al crearse la solicitud, el
+        dueño recibe un correo y un aviso en su panel; repetirla mientras
+        siga pendiente no vuelve a notificarlo.
       requestBody:
         required: true
         content:

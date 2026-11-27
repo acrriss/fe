@@ -111,6 +111,11 @@ controladores.
 - En `<script setup>` NUNCA declarar variables locales con el mismo nombre de
   un prop: lo sombrean silenciosamente en el template (bug ya sufrido en
   Configuracion.vue). Prefijo `form` para formularios (formCertificado).
+- Un prop de página NUNCA usa la clave de un prop compartido de
+  `HandleInertiaRequests` (`auth`, `flash`, `campana`…): Inertia lo
+  reemplaza en silencio en esa página (bug ya sufrido en
+  Panel/Notificaciones.vue, que dejó vacía la campana). Un prop compartido
+  nuevo lleva un nombre propio de su rol, no uno genérico de dominio.
 - Estados siempre con etiqueta + icono, nunca solo color (EstadoBadge).
 - Tras cambiar archivos .vue, correr `npm run build` (o avisarme si usas
   `npm run dev`).

@@ -12,6 +12,7 @@ use App\Sri\Ride\LogoRide;
 use App\Sri\ValueObjects\CertificadoFirma;
 use App\Sri\ValueObjects\LeyendasEmisor;
 use Database\Factories\ContribuyenteFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -74,6 +75,18 @@ class Contribuyente extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class);
+    }
+
+    /**
+     * Quiénes reciben las notificaciones del contribuyente. Hoy, todos sus
+     * usuarios (cualquiera puede resolver lo que se le notifica); si
+     * llegan roles, el filtro va aquí.
+     *
+     * @return Collection<int, User>
+     */
+    public function destinatariosDeNotificaciones(): Collection
+    {
+        return $this->users()->get();
     }
 
     /**

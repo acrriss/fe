@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\VinculacionSolicitada;
 use App\Sri\Enums\EstadoVinculacion;
 use Database\Factories\VinculacionFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -70,11 +71,26 @@ class Vinculacion extends Model
     {
         $this->update(['estado' => EstadoVinculacion::Aprobada, 'resuelta_en' => now()]);
         $this->contribuyente?->update(['partner_id' => $this->partner_id]);
+        $this->marcarNotificacionesLeidas();
     }
 
     public function rechazar(): void
     {
         $this->update(['estado' => EstadoVinculacion::Rechazada, 'resuelta_en' => now()]);
+        $this->marcarNotificacionesLeidas();
+    }
+
+    /**
+     * Resuelta la solicitud, su aviso deja de estar pendiente para todos
+     * los usuarios del contribuyente, no solo para quien la resolvió.
+     */
+    private function marcarNotificacionesLeidas(): void
+    {
+        Notificacion::query()
+            ->where('type', VinculacionSolicitada::class)
+            ->where('data->vinculacion', $this->uuid)
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
     }
 
     /**

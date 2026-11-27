@@ -6,6 +6,7 @@ namespace App\Models;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -40,6 +41,17 @@ class User extends Authenticatable
     public function contribuyente(): BelongsTo
     {
         return $this->belongsTo(Contribuyente::class);
+    }
+
+    /**
+     * Las notificaciones del panel usan el modelo propio (podable y con
+     * su representación para la campana) en lugar de DatabaseNotification.
+     *
+     * @return MorphMany<Notificacion, $this>
+     */
+    public function notifications(): MorphMany
+    {
+        return $this->morphMany(Notificacion::class, 'notifiable')->latest();
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Notificacion;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -37,6 +38,18 @@ class HandleInertiaRequests extends Middleware
                     'tiene_logo' => $contribuyente->logo_path !== null,
                 ],
                 'partner' => $partner?->only(['uuid', 'nombre', 'slug', 'email']),
+            ],
+            // campana del panel: closure para no consultar en respuestas
+            // que no son Inertia ni en el panel de partners. Nombre propio
+            // y no `notificaciones`: un prop de página con la misma clave
+            // lo reemplazaría (le pasó al listado "Ver todas")
+            'campana' => fn (): ?array => $user === null ? null : [
+                'no_leidas' => $user->unreadNotifications()->count(),
+                'recientes' => $user->notifications()
+                    ->limit(5)
+                    ->get()
+                    ->map(fn (Notificacion $notificacion): array => $notificacion->paraPanel())
+                    ->all(),
             ],
             'flash' => [
                 'exito' => $request->session()->get('exito'),

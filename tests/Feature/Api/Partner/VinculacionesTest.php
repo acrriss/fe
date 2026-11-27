@@ -2,7 +2,10 @@
 
 use App\Models\Contribuyente;
 use App\Models\Partner;
+use App\Models\User;
 use App\Models\Vinculacion;
+use App\Notifications\VinculacionSolicitada;
+use Illuminate\Support\Facades\Notification;
 
 describe('solicitud de vinculación (§11, 7d)', function () {
     it('crea la solicitud pendiente para un RUC de cuenta directa', function () {
@@ -32,6 +35,39 @@ describe('solicitud de vinculación (§11, 7d)', function () {
         $segunda->assertOk()->assertJsonPath('data.id', $primera->json('data.id'));
 
         expect(Vinculacion::count())->toBe(1);
+    });
+
+    it('notifica la solicitud a todos los usuarios del contribuyente', function () {
+        Notification::fake();
+        $directo = Contribuyente::factory()->create(['ruc' => '0992479248001', 'razon_social' => 'Comercial Andina S.A.']);
+        [$dueno, $contadora] = User::factory()->count(2)->create(['contribuyente_id' => $directo->id]);
+        $ajeno = User::factory()->create();
+        actuar_como_partner(['nombre' => 'POS Andino']);
+
+        $this->postJson(route('api.partner.v1.vinculaciones.solicitar'), ['ruc' => '0992479248001'])
+            ->assertCreated();
+
+        Notification::assertSentTo(
+            [$dueno, $contadora],
+            VinculacionSolicitada::class,
+            fn (VinculacionSolicitada $notificacion, array $canales): bool => $canales === ['database', 'mail']
+                && $notificacion->vinculacion->is(Vinculacion::sole())
+                && $notificacion->partner === 'POS Andino',
+        );
+        Notification::assertNotSentTo($ajeno, VinculacionSolicitada::class);
+    });
+
+    it('no vuelve a notificar si la solicitud sigue pendiente', function () {
+        Notification::fake();
+        $directo = Contribuyente::factory()->create(['ruc' => '0992479248001']);
+        $dueno = User::factory()->create(['contribuyente_id' => $directo->id]);
+        actuar_como_partner();
+
+        $this->postJson(route('api.partner.v1.vinculaciones.solicitar'), ['ruc' => '0992479248001']);
+        $this->postJson(route('api.partner.v1.vinculaciones.solicitar'), ['ruc' => '0992479248001'])
+            ->assertOk();
+
+        Notification::assertSentToTimes($dueno, VinculacionSolicitada::class, 1);
     });
 
     it('responde 404 si el RUC no está registrado', function () {

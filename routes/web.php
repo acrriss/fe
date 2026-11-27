@@ -49,6 +49,12 @@ Route::middleware('auth')->group(function () {
         Route::post('comprobantes/{comprobante}/anular', Panel\AnularComprobanteController::class)
             ->name('comprobantes.anular');
 
+        Route::get('notificaciones', Panel\NotificacionesController::class)->name('notificaciones');
+        Route::post('notificaciones/leer', Panel\MarcarNotificacionesLeidasController::class)
+            ->name('notificaciones.marcar-leidas');
+        Route::post('notificaciones/{id}/abrir', Panel\AbrirNotificacionController::class)
+            ->name('notificaciones.abrir');
+
         Route::get('tokens', [Panel\TokensController::class, 'index'])->name('tokens');
         Route::post('tokens', [Panel\TokensController::class, 'store'])->name('tokens.store');
         Route::delete('tokens/{tokenId}', [Panel\TokensController::class, 'destroy'])->name('tokens.destroy');
