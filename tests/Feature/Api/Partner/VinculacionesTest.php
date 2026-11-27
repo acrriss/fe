@@ -70,6 +70,15 @@ describe('solicitud de vinculación (§11, 7d)', function () {
         Notification::assertSentToTimes($dueno, VinculacionSolicitada::class, 1);
     });
 
+    it('responde los errores de validación en español', function () {
+        actuar_como_partner();
+
+        $this->postJson(route('api.partner.v1.vinculaciones.solicitar'), [])
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'El campo ruc es obligatorio.')
+            ->assertJsonPath('errors.ruc.0', 'El campo ruc es obligatorio.');
+    });
+
     it('responde 404 si el RUC no está registrado', function () {
         actuar_como_partner();
 

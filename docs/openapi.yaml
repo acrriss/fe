@@ -82,6 +82,13 @@ info:
     original sigue en curso, también `409` (reintenta en unos segundos).
     Las claves expiran a las 24 h. Solo se guardan desenlaces de negocio:
     ante un `5xx` o un `429` la clave queda libre para reintentar.
+
+    **Errores de validación**
+
+    Un `422` trae `message` (el primer error) y `errors`, un objeto
+    indexado por la ruta del campo en el payload con la lista de sus
+    mensajes. Los mensajes vienen en español y su texto puede cambiar:
+    para asociar un error a un campo usa la clave de `errors`, no el texto.
   version: 1.0.0
 servers:
   - url: /api/v1
