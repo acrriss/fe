@@ -4,6 +4,11 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 const INTERVALO_CONSULTA_MS = 60_000;
 
+// ruta base del panel en el que vive la campana: '/panel' o '/partner'
+const props = defineProps({
+    base: { type: String, required: true },
+});
+
 const page = usePage();
 const campana = computed(() => page.props.campana);
 const noLeidas = computed(() => campana.value?.no_leidas ?? 0);
@@ -17,7 +22,7 @@ const abierta = ref(false);
 // actualiza igual en la próxima navegación.
 const consultarCampana = async () => {
     try {
-        const respuesta = await fetch('/panel/notificaciones/campana', {
+        const respuesta = await fetch(`${props.base}/notificaciones/campana`, {
             headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             credentials: 'same-origin',
         });
@@ -59,10 +64,10 @@ const cerrar = () => {
 // abrir la marca leída en el servidor y redirige a su destino
 const abrirNotificacion = (notificacion) => {
     cerrar();
-    router.post(`/panel/notificaciones/${notificacion.id}/abrir`);
+    router.post(`${props.base}/notificaciones/${notificacion.id}/abrir`);
 };
 
-const marcarTodasLeidas = () => router.post('/panel/notificaciones/leer', {}, { preserveScroll: true });
+const marcarTodasLeidas = () => router.post(`${props.base}/notificaciones/leer`, {}, { preserveScroll: true });
 </script>
 
 <template>
@@ -130,7 +135,7 @@ const marcarTodasLeidas = () => router.post('/panel/notificaciones/leer', {}, { 
                 <p v-else class="px-4 py-6 text-center text-sm text-gray-500">No tienes notificaciones.</p>
 
                 <Link
-                    href="/panel/notificaciones"
+                    :href="`${base}/notificaciones`"
                     class="block border-t border-gray-100 px-4 py-2 text-center text-xs font-medium text-indigo-700 hover:bg-gray-50"
                     @click="cerrar"
                 >

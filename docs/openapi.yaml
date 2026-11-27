@@ -49,14 +49,18 @@ info:
     eventos `comprobante.autorizado`, `comprobante.devuelto`,
     `comprobante.no_autorizado`, `comprobante.fallido`,
     `comprobante.anulacion_solicitada`, `comprobante.anulado`,
-    `comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida` y
-    `certificado.por_vencer`. Los de anulación notifican la solicitud
+    `comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida`,
+    `certificado.por_vencer`, `vinculacion.aprobada` y
+    `vinculacion.rechazada`. Los de anulación notifican la solicitud
     (venga de la API o del panel) y su desenlace, que fe concilia con la
     consulta de validez del SRI (el SRI no tiene un servicio para anular:
     se anula en SRI en Línea).
 
     Un endpoint de **partner** recibe los eventos de todos sus
     contribuyentes gestionados; uno de **contribuyente**, solo los suyos.
+    Los de vinculación avisan al partner que la solicitó cuando el dueño
+    de la cuenta la resuelve: solo los reciben endpoints de partner, y un
+    endpoint de contribuyente no puede suscribirse a ellos (`422`).
 
     Cada entrega es un `POST` JSON con cabeceras `X-Evento`, `X-Entrega`
     (id de la entrega) y firma HMAC-SHA256:
@@ -971,9 +975,10 @@ paths:
         dueño de la cuenta aprueba o rechaza desde su panel. Al aprobarse,
         el contribuyente pasa a ser gestionado por el partner (emisión
         on-behalf y cuota pool). Idempotente mientras la solicitud siga
-        pendiente. Consulte el estado con GET. Al crearse la solicitud, el
-        dueño recibe un correo y un aviso en su panel; repetirla mientras
-        siga pendiente no vuelve a notificarlo.
+        pendiente. Consulte el estado con GET o suscríbase a los webhooks
+        `vinculacion.aprobada` y `vinculacion.rechazada`. Al crearse la
+        solicitud, el dueño recibe un correo y un aviso en su panel;
+        repetirla mientras siga pendiente no vuelve a notificarlo.
       requestBody:
         required: true
         content:
@@ -1090,6 +1095,8 @@ components:
         - comprobante.anulacion_sin_efecto
         - comprobante.anulacion_vencida
         - certificado.por_vencer
+        - vinculacion.aprobada
+        - vinculacion.rechazada
     WebhookEndpoint:
       type: object
       properties:
@@ -1121,14 +1128,17 @@ components:
         Cuerpo del POST que recibe el endpoint suscrito. En los eventos de
         comprobante, `datos` tiene la forma del schema Comprobante (sin
         `xmlFirmado`); en certificado.por_vencer trae `titular`,
-        `validoHasta` y `diasRestantes`.
+        `validoHasta` y `diasRestantes`; en vinculacion.aprobada y
+        vinculacion.rechazada, la forma del schema Vinculacion. En
+        vinculacion.rechazada `contribuyente.id` es null: el partner no
+        gestiona ese contribuyente.
       properties:
         evento: { $ref: '#/components/schemas/EventoWebhook' }
         publicadoEn: { type: string, format: date-time }
         contribuyente:
           type: object
           properties:
-            id: { type: string, format: uuid }
+            id: { type: [string, 'null'], format: uuid }
             ruc: { type: string }
         datos: { type: object }
     ContribuyenteGestionado:

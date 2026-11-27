@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\RecibeNotificaciones;
 use Database\Factories\PartnerFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -28,7 +29,7 @@ use Laravel\Sanctum\HasApiTokens;
 class Partner extends Authenticatable
 {
     /** @use HasFactory<PartnerFactory> */
-    use HasApiTokens, HasFactory;
+    use HasApiTokens, HasFactory, RecibeNotificaciones;
 
     use HasUuids;
 

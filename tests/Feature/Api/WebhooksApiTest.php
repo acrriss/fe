@@ -100,6 +100,22 @@ describe('gestión de webhooks del contribuyente (§11)', function () {
 });
 
 describe('gestión de webhooks del partner', function () {
+    it('solo un partner puede suscribirse a los eventos de vinculación', function () {
+        actuar_como_partner();
+
+        $this->postJson(route('api.partner.v1.webhooks.crear'), [
+            'url' => 'https://plataforma.test/webhooks',
+            'eventos' => ['vinculacion.aprobada', 'vinculacion.rechazada'],
+        ])->assertCreated();
+
+        actuar_como_contribuyente();
+
+        $this->postJson(route('api.v1.webhooks.crear'), [
+            'url' => 'https://integrador.test/webhooks',
+            'eventos' => ['comprobante.autorizado', 'vinculacion.aprobada'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('eventos.1');
+    });
+
     it('crea y lista endpoints a nivel partner', function () {
         $partner = actuar_como_partner();
 

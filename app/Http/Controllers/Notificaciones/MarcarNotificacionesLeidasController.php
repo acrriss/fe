@@ -1,9 +1,9 @@
 <?php
 
-namespace App\Http\Controllers\Panel;
+namespace App\Http\Controllers\Notificaciones;
 
+use App\Http\Controllers\Concerns\ResuelveDestinatario;
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -12,12 +12,11 @@ use Illuminate\Http\Request;
  */
 class MarcarNotificacionesLeidasController extends Controller
 {
+    use ResuelveDestinatario;
+
     public function __invoke(Request $request): RedirectResponse
     {
-        /** @var User $user */
-        $user = $request->user();
-
-        $user->unreadNotifications()->update(['read_at' => now()]);
+        $this->destinatario($request)->unreadNotifications()->update(['read_at' => now()]);
 
         return back();
     }

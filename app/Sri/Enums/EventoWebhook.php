@@ -2,12 +2,16 @@
 
 namespace App\Sri\Enums;
 
+use App\Models\Partner;
+use Illuminate\Database\Eloquent\Model;
+
 /**
  * Eventos que el servicio notifica por webhook (§11). Los de comprobante
  * se disparan al alcanzar un estado final; los de anulación, cuando la
  * conciliación con el SRI resuelve una anulación en curso;
  * certificado.por_vencer lo publica un comando programado en umbrales de
- * vencimiento.
+ * vencimiento; los de vinculación, cuando el dueño de la cuenta resuelve
+ * la solicitud de un partner (solo los reciben endpoints de partner).
  */
 enum EventoWebhook: string
 {
@@ -20,6 +24,8 @@ enum EventoWebhook: string
     case AnulacionSinEfecto = 'comprobante.anulacion_sin_efecto';
     case AnulacionVencida = 'comprobante.anulacion_vencida';
     case CertificadoPorVencer = 'certificado.por_vencer';
+    case VinculacionAprobada = 'vinculacion.aprobada';
+    case VinculacionRechazada = 'vinculacion.rechazada';
 
     /**
      * Evento que corresponde a un estado final de emisión (null para los
@@ -50,6 +56,30 @@ enum EventoWebhook: string
             EstadoAnulacion::Vencida => self::AnulacionVencida,
             default => null,
         };
+    }
+
+    /**
+     * Eventos que solo recibe un partner: un endpoint de contribuyente no
+     * puede suscribirse a ellos porque nunca se le entregarían.
+     */
+    public function soloParaPartners(): bool
+    {
+        return in_array($this, [self::VinculacionAprobada, self::VinculacionRechazada], true);
+    }
+
+    /**
+     * Eventos a los que puede suscribirse un endpoint de este suscriptor.
+     *
+     * @return list<string>
+     */
+    public static function valoresPara(Model $suscriptor): array
+    {
+        $admitidos = array_filter(
+            self::cases(),
+            fn (self $evento): bool => $suscriptor instanceof Partner || ! $evento->soloParaPartners(),
+        );
+
+        return array_values(array_map(fn (self $evento): string => $evento->value, $admitidos));
     }
 
     /**

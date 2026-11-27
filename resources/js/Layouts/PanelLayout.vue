@@ -42,7 +42,7 @@ const esActivo = (ruta) =>
                     </div>
                 </div>
                 <div class="flex items-center gap-4">
-                    <CampanaNotificaciones />
+                    <CampanaNotificaciones base="/panel" />
                     <div class="text-right">
                         <p class="text-xs font-medium text-gray-900">{{ user?.name }}</p>
                         <p class="text-xs text-gray-500">{{ contribuyente?.razon_social }}</p>

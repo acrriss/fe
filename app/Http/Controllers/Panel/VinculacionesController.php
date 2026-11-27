@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Panel;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\ResolverContribuyente;
 use App\Models\Vinculacion;
+use App\Sri\Vinculacion\ResolverVinculacion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -16,17 +17,17 @@ use Illuminate\Http\Request;
  */
 class VinculacionesController extends Controller
 {
-    public function aprobar(Request $request, string $uuid): RedirectResponse
+    public function aprobar(Request $request, string $uuid, ResolverVinculacion $resolver): RedirectResponse
     {
-        $this->pendienteDelContribuyente($request, $uuid)->aprobar();
+        $resolver->aprobar($this->pendienteDelContribuyente($request, $uuid));
 
         return redirect()->route('panel.configuracion')
             ->with('exito', 'Vinculación aprobada: el partner ya puede emitir a tu nombre.');
     }
 
-    public function rechazar(Request $request, string $uuid): RedirectResponse
+    public function rechazar(Request $request, string $uuid, ResolverVinculacion $resolver): RedirectResponse
     {
-        $this->pendienteDelContribuyente($request, $uuid)->rechazar();
+        $resolver->rechazar($this->pendienteDelContribuyente($request, $uuid));
 
         return redirect()->route('panel.configuracion')
             ->with('exito', 'Vinculación rechazada.');

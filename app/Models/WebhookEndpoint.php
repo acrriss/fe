@@ -79,9 +79,7 @@ class WebhookEndpoint extends Model
      */
     public static function publicar(EventoWebhook $evento, Contribuyente $contribuyente, array $datos): void
     {
-        $endpoints = static::query()
-            ->where('activo', true)
-            ->whereJsonContains('eventos', $evento->value)
+        $endpoints = self::suscritos($evento)
             ->where(function (Builder $query) use ($contribuyente): void {
                 $query->whereMorphedTo('suscriptor', $contribuyente);
 
@@ -91,16 +89,54 @@ class WebhookEndpoint extends Model
             })
             ->get();
 
+        self::entregar($endpoints, $evento, ['id' => $contribuyente->uuid, 'ruc' => $contribuyente->ruc], $datos);
+    }
+
+    /**
+     * Publica un evento dirigido solo a un partner (p. ej. la resolución
+     * de su solicitud de vinculación): no llega a los endpoints del
+     * contribuyente. `contribuyente.id` va null cuando el partner no
+     * gestiona ese contribuyente, para no exponer su id.
+     *
+     * @param  array{id: string|null, ruc: string}  $contribuyente
+     * @param  array<string, mixed>  $datos
+     */
+    public static function publicarAlPartner(EventoWebhook $evento, Partner $partner, array $contribuyente, array $datos): void
+    {
+        self::entregar(
+            self::suscritos($evento)->whereMorphedTo('suscriptor', $partner)->get(),
+            $evento,
+            $contribuyente,
+            $datos,
+        );
+    }
+
+    /**
+     * @return Builder<self>
+     */
+    private static function suscritos(EventoWebhook $evento): Builder
+    {
+        return self::query()
+            ->where('activo', true)
+            ->whereJsonContains('eventos', $evento->value);
+    }
+
+    /**
+     * Crea una entrega por endpoint y encola su envío firmado.
+     *
+     * @param  iterable<WebhookEndpoint>  $endpoints
+     * @param  array{id: string|null, ruc: string}  $contribuyente
+     * @param  array<string, mixed>  $datos
+     */
+    private static function entregar(iterable $endpoints, EventoWebhook $evento, array $contribuyente, array $datos): void
+    {
         foreach ($endpoints as $endpoint) {
             $entrega = $endpoint->entregas()->create([
                 'evento' => $evento->value,
                 'payload' => [
                     'evento' => $evento->value,
                     'publicadoEn' => now()->toIso8601String(),
-                    'contribuyente' => [
-                        'id' => $contribuyente->uuid,
-                        'ruc' => $contribuyente->ruc,
-                    ],
+                    'contribuyente' => $contribuyente,
                     'datos' => $datos,
                 ],
             ]);
