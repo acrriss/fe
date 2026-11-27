@@ -4,20 +4,24 @@ namespace App\Console\Commands;
 
 use App\Models\Contribuyente;
 use App\Models\WebhookEndpoint;
+use App\Notifications\CertificadoPorVencer;
 use App\Sri\Enums\EventoWebhook;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Notification;
 
 /**
- * Publica el evento `certificado.por_vencer` (§11) para los contribuyentes
- * cuyo certificado vence exactamente en alguno de los umbrales
- * configurados (30/7/1 días por defecto). Programado a diario: cada
- * umbral dispara una sola vez, sin necesidad de registrar avisos previos.
+ * Avisa de los certificados que vencen exactamente en alguno de los
+ * umbrales configurados (30/7/1 días por defecto): publica el webhook
+ * `certificado.por_vencer` (§11) para el integrador y notifica a los
+ * usuarios del contribuyente (campana y correo). Programado a diario:
+ * cada umbral dispara una sola vez, sin necesidad de registrar avisos
+ * previos.
  */
 class NotificarCertificadosPorVencerCommand extends Command
 {
     protected $signature = 'webhooks:certificados-por-vencer';
 
-    protected $description = 'Publica certificado.por_vencer para los certificados que vencen en los umbrales configurados';
+    protected $description = 'Avisa (webhook certificado.por_vencer y notificación) de los certificados que vencen en los umbrales configurados';
 
     public function handle(): int
     {
@@ -38,6 +42,13 @@ class NotificarCertificadosPorVencerCommand extends Command
                     'validoHasta' => $contribuyente->certificado_valido_hasta?->toIso8601String(),
                     'diasRestantes' => $dias,
                 ]);
+
+                if ($contribuyente->certificado_valido_hasta !== null) {
+                    Notification::send(
+                        $contribuyente->destinatariosDeNotificaciones(),
+                        new CertificadoPorVencer($dias, $contribuyente->certificado_valido_hasta),
+                    );
+                }
 
                 $notificados++;
             }
