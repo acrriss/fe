@@ -45,6 +45,26 @@ it('no notifica certificados fuera de los umbrales', function () {
     expect(WebhookEntrega::count())->toBe(0);
 });
 
+it('el evento indica si fe avisó por correo a los usuarios del contribuyente', function () {
+    $partner = Partner::factory()->create();
+    WebhookEndpoint::factory()->dePartner($partner)->create();
+    $conUsuarios = contribuyente_gestionado($partner, ['certificado_valido_hasta' => today()->addDays(7)]);
+    User::factory()->create(['contribuyente_id' => $conUsuarios->id]);
+    $aprovisionado = Contribuyente::factory()->conCertificado()->create([
+        'partner_id' => $partner->id,
+        'certificado_valido_hasta' => today()->addDays(7),
+    ]);
+
+    $this->artisan('webhooks:certificados-por-vencer')->assertSuccessful();
+
+    $notificadoPorCorreo = fn (Contribuyente $contribuyente): bool => WebhookEntrega::all()
+        ->sole(fn (WebhookEntrega $entrega): bool => $entrega->payload['contribuyente']['id'] === $contribuyente->uuid)
+        ->payload['datos']['notificadoPorCorreo'];
+
+    expect($notificadoPorCorreo($conUsuarios))->toBeTrue()
+        ->and($notificadoPorCorreo($aprovisionado))->toBeFalse();
+});
+
 it('el partner del contribuyente también recibe el aviso', function () {
     $partner = Partner::factory()->create();
     $contribuyente = contribuyente_gestionado($partner, [

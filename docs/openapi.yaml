@@ -64,7 +64,9 @@ info:
     cuando ya le quedan menos de 30 días solo recibe los umbrales que le
     faltan (p. ej., cargado a 10 días del vencimiento: avisos a 7 y a 1
     día). Al cargar un certificado nuevo, los umbrales se cuentan sobre su
-    propia fecha de vencimiento.
+    propia fecha de vencimiento. fe avisa además por correo a los usuarios
+    del panel del contribuyente; `datos.notificadoPorCorreo` indica si lo
+    hizo, para que el integrador avise solo cuando nadie más lo hizo.
 
     Un endpoint de **partner** recibe los eventos de todos sus
     contribuyentes gestionados; uno de **contribuyente**, solo los suyos.
@@ -1149,8 +1151,11 @@ components:
         Cuerpo del POST que recibe el endpoint suscrito. En los eventos de
         comprobante, `datos` tiene la forma del schema Comprobante (sin
         `xmlFirmado`); en certificado.por_vencer trae `titular`,
-        `validoHasta` y `diasRestantes` (30, 7 o 1: el umbral que disparó
-        el evento); en vinculacion.aprobada y
+        `validoHasta`, `diasRestantes` (30, 7 o 1: el umbral que disparó
+        el evento) y `notificadoPorCorreo` (true si fe también avisó por
+        correo a los usuarios del panel del contribuyente; false si no
+        tiene usuarios, como los aprovisionados por un partner, y el aviso
+        queda a cargo del integrador); en vinculacion.aprobada y
         vinculacion.rechazada, la forma del schema Vinculacion. En
         vinculacion.rechazada `contribuyente.id` es null: el partner no
         gestiona ese contribuyente. En cuota.por_agotarse `contribuyente`

@@ -16,6 +16,11 @@ use Illuminate\Support\Facades\Notification;
  * usuarios del contribuyente (campana y correo). Programado a diario:
  * cada umbral dispara una sola vez, sin necesidad de registrar avisos
  * previos.
+ *
+ * El evento dice si fe avisó por correo (`notificadoPorCorreo`): un
+ * contribuyente aprovisionado por un partner no tiene usuarios en el
+ * panel, así que el integrador sabe cuándo le toca avisar a él y cuándo
+ * duplicaría el correo.
  */
 class NotificarCertificadosPorVencerCommand extends Command
 {
@@ -37,17 +42,19 @@ class NotificarCertificadosPorVencerCommand extends Command
                 ->get();
 
             foreach ($porVencer as $contribuyente) {
+                $validoHasta = $contribuyente->certificado_valido_hasta;
+                $usuarios = $contribuyente->destinatariosDeNotificaciones();
+                $notificadoPorCorreo = $validoHasta !== null && $usuarios->isNotEmpty();
+
                 WebhookEndpoint::publicar(EventoWebhook::CertificadoPorVencer, $contribuyente, [
                     'titular' => $contribuyente->certificado_titular,
-                    'validoHasta' => $contribuyente->certificado_valido_hasta?->toIso8601String(),
+                    'validoHasta' => $validoHasta?->toIso8601String(),
                     'diasRestantes' => $dias,
+                    'notificadoPorCorreo' => $notificadoPorCorreo,
                 ]);
 
-                if ($contribuyente->certificado_valido_hasta !== null) {
-                    Notification::send(
-                        $contribuyente->destinatariosDeNotificaciones(),
-                        new CertificadoPorVencer($dias, $contribuyente->certificado_valido_hasta),
-                    );
+                if ($notificadoPorCorreo) {
+                    Notification::send($usuarios, new CertificadoPorVencer($dias, $validoHasta));
                 }
 
                 $notificados++;
