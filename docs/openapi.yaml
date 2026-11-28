@@ -97,6 +97,17 @@ info:
     intento queda consultable en el registro de entregas. El XML firmado
     no viaja en el evento: descárgalo por la API con el `id` recibido.
 
+    Cada intento, también cada reintento, se firma de nuevo con el
+    timestamp del momento del envío (en segundos Unix); el cuerpo y
+    `X-Entrega` son idénticos en todos los intentos de una entrega
+    (`publicadoEn` conserva la fecha original del evento). Para verificar,
+    calcula el HMAC sobre el cuerpo crudo tal como llega, sin
+    re-serializarlo, compáralo en tiempo constante y rechaza los
+    timestamps fuera de una ventana corta (p. ej. ±5 minutos) para
+    descartar reenvíos maliciosos: los reintentos legítimos siempre traen
+    un timestamp vigente. Para no procesar dos veces el mismo evento,
+    deduplica por `X-Entrega`, no por el timestamp.
+
     **Idempotencia**
 
     Ante un timeout o corte de red, reintenta la emisión con la misma
