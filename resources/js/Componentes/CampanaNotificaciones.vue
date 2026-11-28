@@ -1,6 +1,7 @@
 <script setup>
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import EtiquetaNotificacion from './EtiquetaNotificacion.vue';
 
 const INTERVALO_CONSULTA_MS = 60_000;
 
@@ -12,6 +13,9 @@ const props = defineProps({
 const page = usePage();
 const campana = computed(() => page.props.campana);
 const noLeidas = computed(() => campana.value?.no_leidas ?? 0);
+// las que requieren acción no se marcan con "Marcar todas": se apagan al
+// resolverse
+const marcables = computed(() => noLeidas.value - (campana.value?.requieren_accion ?? 0));
 const recientes = computed(() => campana.value?.recientes ?? []);
 
 const abierta = ref(false);
@@ -103,7 +107,7 @@ const marcarTodasLeidas = () => router.post(`${props.base}/notificaciones/leer`,
                 <div class="flex items-center justify-between border-b border-gray-100 px-4 py-2">
                     <p class="text-sm font-semibold text-gray-900">Notificaciones</p>
                     <button
-                        v-if="noLeidas"
+                        v-if="marcables > 0"
                         type="button"
                         class="text-xs text-indigo-700 hover:underline"
                         @click="marcarTodasLeidas"
@@ -117,14 +121,11 @@ const marcarTodasLeidas = () => router.post(`${props.base}/notificaciones/leer`,
                         <button
                             type="button"
                             class="block w-full px-4 py-3 text-left hover:bg-gray-50"
-                            :class="notificacion.leida ? '' : 'bg-indigo-50/50'"
+                            :class="notificacion.leida ? '' : (notificacion.requiere_accion ? 'bg-amber-50/60' : 'bg-indigo-50/50')"
                             @click="abrirNotificacion(notificacion)"
                         >
                             <p class="flex items-center gap-2 text-sm font-medium text-gray-900">
-                                <span
-                                    v-if="!notificacion.leida"
-                                    class="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-1.5 text-[10px] font-semibold text-indigo-700"
-                                >● Nueva</span>
+                                <EtiquetaNotificacion :notificacion="notificacion" />
                                 {{ notificacion.titulo }}
                             </p>
                             <p class="mt-0.5 text-xs text-gray-600">{{ notificacion.mensaje }}</p>

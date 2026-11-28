@@ -8,8 +8,9 @@ use Illuminate\Notifications\DatabaseNotification;
 
 /**
  * Notificación del panel (canal `database`). Toda notificación guarda la
- * misma forma en `data` (tipo, titulo, mensaje, url), así la campana y el
- * listado las muestran sin conocer cada tipo.
+ * misma forma en `data` (tipo, titulo, mensaje, url y, si pide una
+ * decisión, requiere_accion), así la campana y el listado las muestran
+ * sin conocer cada tipo.
  */
 class Notificacion extends DatabaseNotification
 {
@@ -34,7 +35,7 @@ class Notificacion extends DatabaseNotification
     /**
      * Representación para el panel (campana y listado).
      *
-     * @return array{id: string, titulo: string, mensaje: string, url: string|null, leida: bool, creada_en: string|null}
+     * @return array{id: string, titulo: string, mensaje: string, url: string|null, leida: bool, requiere_accion: bool, creada_en: string|null}
      */
     public function paraPanel(): array
     {
@@ -44,8 +45,41 @@ class Notificacion extends DatabaseNotification
             'mensaje' => $this->dato('mensaje') ?? '',
             'url' => $this->url(),
             'leida' => $this->read_at !== null,
+            'requiere_accion' => $this->requiereAccion(),
             'creada_en' => $this->created_at?->format('d/m/Y H:i'),
         ];
+    }
+
+    /**
+     * Aviso que pide una decisión (p. ej. aprobar una vinculación): verlo
+     * no lo marca leído; se marca solo cuando se resuelve lo que pide, así
+     * la campana sigue contándolo mientras esté pendiente.
+     */
+    public function requiereAccion(): bool
+    {
+        return ($this->data['requiere_accion'] ?? false) === true;
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    public function scopeRequierenAccion(Builder $query): void
+    {
+        $query->where('data->requiere_accion', true);
+    }
+
+    /**
+     * Las que se pueden marcar leídas al verlas (sin la marca o con ella
+     * en false; una clave ausente da NULL, de ahí el whereNull).
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeInformativas(Builder $query): void
+    {
+        $query->where(function (Builder $query): void {
+            $query->whereNull('data->requiere_accion')
+                ->orWhere('data->requiere_accion', false);
+        });
     }
 
     /**

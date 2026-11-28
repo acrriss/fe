@@ -8,8 +8,9 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 /**
- * Abrir una notificación desde la campana o el listado: la marca leída y
- * lleva a su destino. Una notificación ajena responde 404.
+ * Abrir una notificación desde la campana o el listado: lleva a su
+ * destino y la marca leída, salvo que requiera acción (se marca al
+ * resolverse). Una notificación ajena responde 404.
  */
 class AbrirNotificacionController extends Controller
 {
@@ -19,7 +20,10 @@ class AbrirNotificacionController extends Controller
     {
         $notificacion = $this->destinatario($request)->notifications()->whereKey($id)->first() ?? abort(404);
 
-        $notificacion->markAsRead();
+        // un aviso que pide una decisión sigue sin leer hasta resolverla
+        if (! $notificacion->requiereAccion()) {
+            $notificacion->markAsRead();
+        }
 
         return redirect($notificacion->url() ?? $this->rutaDelPanel($request, 'notificaciones'));
     }

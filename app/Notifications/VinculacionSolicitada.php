@@ -52,7 +52,10 @@ class VinculacionSolicitada extends Notification implements ShouldQueue
      * Forma común a toda notificación del panel: la campana y el listado
      * solo leen `tipo`, `titulo`, `mensaje` y `url`.
      *
-     * @return array{tipo: string, titulo: string, mensaje: string, url: string, vinculacion: string}
+     * Requiere acción: sigue sin leer hasta que se apruebe o rechace la
+     * solicitud (ResolverVinculacion la marca leída).
+     *
+     * @return array{tipo: string, titulo: string, mensaje: string, url: string, vinculacion: string, requiere_accion: true}
      */
     public function toArray(object $notifiable): array
     {
@@ -62,6 +65,7 @@ class VinculacionSolicitada extends Notification implements ShouldQueue
             'mensaje' => "{$this->partner} solicita emitir comprobantes a nombre de {$this->razonSocial}",
             'url' => route('panel.configuracion', absolute: false),
             'vinculacion' => $this->vinculacion->uuid,
+            'requiere_accion' => true,
         ];
     }
 }

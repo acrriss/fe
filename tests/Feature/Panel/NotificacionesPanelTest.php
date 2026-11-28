@@ -5,6 +5,7 @@ use App\Models\Notificacion;
 use App\Models\Partner;
 use App\Models\User;
 use App\Models\Vinculacion;
+use App\Notifications\CertificadoPorVencer;
 use App\Notifications\VinculacionSolicitada;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -38,6 +39,14 @@ function notificar_vinculacion(User $user): Vinculacion
     return $vinculacion;
 }
 
+/**
+ * Envía un aviso informativo (no requiere acción) al usuario.
+ */
+function notificar_certificado(User $user): void
+{
+    $user->notify(new CertificadoPorVencer(7, today()->addDays(7)));
+}
+
 describe('campana del panel', function () {
     it('comparte el número de no leídas y las 5 más recientes', function () {
         $user = usuario_del_panel();
@@ -55,6 +64,20 @@ describe('campana del panel', function () {
                 ->where('campana.recientes.0.url', '/panel/configuracion')
                 ->where('campana.recientes.0.leida', true)
                 ->where('campana.recientes.1.leida', false));
+    });
+
+    it('distingue los avisos que requieren acción', function () {
+        $user = usuario_del_panel();
+        notificar_certificado($user);
+        $this->travel(1)->minute(); // la más reciente primero
+        notificar_vinculacion($user);
+
+        $this->get(route('panel.inicio'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('campana.no_leidas', 2)
+                ->where('campana.requieren_accion', 1)
+                ->where('campana.recientes.0.requiere_accion', true)
+                ->where('campana.recientes.1.requiere_accion', false));
     });
 
     it('sin notificaciones muestra cero', function () {
@@ -93,7 +116,18 @@ describe('campana del panel', function () {
 });
 
 describe('abrir y marcar como leídas', function () {
-    it('abrir una notificación la marca leída y lleva a su destino', function () {
+    it('abrir un aviso informativo lo marca leído y lleva a su destino', function () {
+        $user = usuario_del_panel();
+        notificar_certificado($user);
+        $notificacion = $user->notifications()->sole();
+
+        $this->post(route('panel.notificaciones.abrir', $notificacion->id))
+            ->assertRedirect('/panel/configuracion');
+
+        expect($notificacion->refresh()->read_at)->not->toBeNull();
+    });
+
+    it('abrir un aviso que requiere acción lleva a su destino pero sigue sin leer', function () {
         $user = usuario_del_panel();
         notificar_vinculacion($user);
         $notificacion = $user->notifications()->sole();
@@ -101,7 +135,7 @@ describe('abrir y marcar como leídas', function () {
         $this->post(route('panel.notificaciones.abrir', $notificacion->id))
             ->assertRedirect('/panel/configuracion');
 
-        expect($notificacion->refresh()->read_at)->not->toBeNull();
+        expect($notificacion->refresh()->read_at)->toBeNull();
     });
 
     it('abrir la notificación de otro usuario responde 404', function () {
@@ -131,15 +165,25 @@ describe('abrir y marcar como leídas', function () {
 
     it('marcar todas como leídas solo afecta al usuario autenticado', function () {
         $otro = usuario_del_panel();
-        notificar_vinculacion($otro);
+        notificar_certificado($otro);
         $user = usuario_del_panel();
-        notificar_vinculacion($user);
-        notificar_vinculacion($user);
+        notificar_certificado($user);
+        notificar_certificado($user);
 
         $this->post(route('panel.notificaciones.marcar-leidas'))->assertRedirect();
 
         expect($user->unreadNotifications()->count())->toBe(0)
             ->and($otro->unreadNotifications()->count())->toBe(1);
+    });
+
+    it('marcar todas como leídas no toca las que requieren acción', function () {
+        $user = usuario_del_panel();
+        notificar_certificado($user);
+        $vinculacion = notificar_vinculacion($user);
+
+        $this->post(route('panel.notificaciones.marcar-leidas'))->assertRedirect();
+
+        expect($user->unreadNotifications()->sole()->data['vinculacion'])->toBe($vinculacion->uuid);
     });
 });
 
