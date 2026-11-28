@@ -51,7 +51,8 @@ info:
     `comprobante.anulacion_solicitada`, `comprobante.anulado`,
     `comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida`,
     `certificado.por_vencer`, `vinculacion.aprobada`,
-    `vinculacion.rechazada` y `cuota.por_agotarse`. Los de anulación notifican la solicitud
+    `vinculacion.rechazada`, `cuota.por_agotarse` y
+    `cuota.sublimite_por_agotarse`. Los de anulación notifican la solicitud
     (venga de la API o del panel) y su desenlace, que fe concilia con la
     consulta de validez del SRI (el SRI no tiene un servicio para anular:
     se anula en SRI en Línea).
@@ -59,9 +60,14 @@ info:
     Un endpoint de **partner** recibe los eventos de todos sus
     contribuyentes gestionados; uno de **contribuyente**, solo los suyos.
     Los de vinculación avisan al partner que la solicitó cuando el dueño
-    de la cuenta la resuelve, y `cuota.por_agotarse` cuando el consumo de
+    de la cuenta la resuelve; `cuota.por_agotarse` cuando el consumo de
     su cuota pool del mes llega al 80 % y al 100 % (una vez por umbral y
-    por mes; al 100 % ninguno de sus contribuyentes puede emitir). Solo
+    por mes; al 100 % ninguno de sus contribuyentes puede emitir), y
+    `cuota.sublimite_por_agotarse` cuando un contribuyente gestionado
+    llega al 80 % y al 100 % del sublímite que el partner le fijó
+    (`limite_mensual`; al 100 % solo ese contribuyente deja de emitir,
+    aunque el pool tenga espacio). Si el partner cambia el sublímite, los
+    umbrales se vuelven a notificar sobre el nuevo valor. Solo
     los reciben endpoints de partner, y un endpoint de contribuyente no
     puede suscribirse a ellos (`422`).
 
@@ -1101,6 +1107,7 @@ components:
         - vinculacion.aprobada
         - vinculacion.rechazada
         - cuota.por_agotarse
+        - cuota.sublimite_por_agotarse
     WebhookEndpoint:
       type: object
       properties:
@@ -1138,7 +1145,10 @@ components:
         gestiona ese contribuyente. En cuota.por_agotarse `contribuyente`
         es null (el evento es del partner) y `datos` trae `umbral` (80 o
         100), `emisionesDelMes`, `cuotaMensual`, `periodo` (aaaa-mm) y
-        `renuevaEl` (fecha en que se renueva la cuota).
+        `renuevaEl` (fecha en que se renueva la cuota). En
+        cuota.sublimite_por_agotarse `contribuyente` es el gestionado y
+        `datos` trae `umbral`, `emisionesDelMes` (las de ese
+        contribuyente), `limiteMensual`, `periodo` y `renuevaEl`.
       properties:
         evento: { $ref: '#/components/schemas/EventoWebhook' }
         publicadoEn: { type: string, format: date-time }

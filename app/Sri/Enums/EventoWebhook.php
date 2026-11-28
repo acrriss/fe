@@ -11,9 +11,10 @@ use Illuminate\Database\Eloquent\Model;
  * conciliación con el SRI resuelve una anulación en curso;
  * certificado.por_vencer lo publica un comando programado en umbrales de
  * vencimiento; los de vinculación, cuando el dueño de la cuenta resuelve
- * la solicitud de un partner, y cuota.por_agotarse, cuando el consumo de
- * la cuota pool cruza un umbral (estos solo los reciben endpoints de
- * partner).
+ * la solicitud de un partner; cuota.por_agotarse, cuando el consumo de
+ * la cuota pool cruza un umbral, y cuota.sublimite_por_agotarse, cuando
+ * un contribuyente gestionado cruza un umbral del sublímite que le fijó
+ * su partner (estos solo los reciben endpoints de partner).
  */
 enum EventoWebhook: string
 {
@@ -29,6 +30,7 @@ enum EventoWebhook: string
     case VinculacionAprobada = 'vinculacion.aprobada';
     case VinculacionRechazada = 'vinculacion.rechazada';
     case CuotaPorAgotarse = 'cuota.por_agotarse';
+    case SublimitePorAgotarse = 'cuota.sublimite_por_agotarse';
 
     /**
      * Evento que corresponde a un estado final de emisión (null para los
@@ -67,7 +69,12 @@ enum EventoWebhook: string
      */
     public function soloParaPartners(): bool
     {
-        return in_array($this, [self::VinculacionAprobada, self::VinculacionRechazada, self::CuotaPorAgotarse], true);
+        return in_array($this, [
+            self::VinculacionAprobada,
+            self::VinculacionRechazada,
+            self::CuotaPorAgotarse,
+            self::SublimitePorAgotarse,
+        ], true);
     }
 
     /**

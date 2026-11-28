@@ -10,6 +10,7 @@ use App\Models\WebhookEndpoint;
 use App\Models\WebhookEntrega;
 use App\Notifications\CuotaDelPartnerPorAgotarse;
 use App\Notifications\CuotaPorAgotarse;
+use App\Notifications\SublimitePorAgotarse;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
 use App\Sri\Cuota\AvisarConsumoDeCuota;
@@ -52,6 +53,25 @@ function partner_con_consumo(int $porCadaUno, ?int $cuota = 10): array
     }
 
     return [$partner, $gestionados->first()];
+}
+
+/**
+ * Gestionado con sublímite `$limite` que ya emitió `$emitidos`
+ * comprobantes este mes, dentro de un partner sin tope de cuota pool.
+ *
+ * @return array{0: Partner, 1: Contribuyente}
+ */
+function gestionado_con_sublimite(int $emitidos, int $limite = 10): array
+{
+    $partner = Partner::factory()->create(['cuota_mensual' => null]);
+    $gestionado = Contribuyente::factory()->create([
+        'partner_id' => $partner->id,
+        'limite_mensual' => $limite,
+        'razon_social' => 'Ferretería El Clavo',
+    ]);
+    Comprobante::factory()->count($emitidos)->create(['contribuyente_id' => $gestionado->id]);
+
+    return [$partner, $gestionado];
 }
 
 beforeEach(function () {
@@ -256,5 +276,148 @@ describe('cuota pool del partner', function () {
         )->assertSuccessful();
 
         Notification::assertSentTo($partner, CuotaDelPartnerPorAgotarse::class, fn (CuotaDelPartnerPorAgotarse $aviso): bool => $aviso->umbral === 100);
+    });
+});
+
+describe('sublímite del gestionado', function () {
+    beforeEach(function () {
+        Queue::fake([EnviarWebhookJob::class]);
+    });
+
+    it('avisa al partner al llegar al 80 % del sublímite de un gestionado', function () {
+        [$partner, $gestionado] = gestionado_con_sublimite(8);
+        $usuario = User::factory()->create(['contribuyente_id' => $gestionado->id]);
+
+        app(AvisarConsumoDeCuota::class)($gestionado);
+
+        Notification::assertSentTo(
+            $partner,
+            SublimitePorAgotarse::class,
+            fn (SublimitePorAgotarse $aviso, array $canales): bool => $aviso->umbral === 80
+                && $aviso->emisiones === 8
+                && $aviso->limite === 10
+                && $aviso->contribuyente === $gestionado->uuid
+                && $canales === ['database', 'mail'],
+        );
+        Notification::assertNotSentTo($usuario, CuotaPorAgotarse::class);
+    });
+
+    it('publica cuota.sublimite_por_agotarse al partner con el contribuyente', function () {
+        [$partner, $gestionado] = gestionado_con_sublimite(10);
+        $delPartner = WebhookEndpoint::factory()->dePartner($partner)->create();
+        WebhookEndpoint::factory()->deContribuyente($gestionado)->create();
+
+        app(AvisarConsumoDeCuota::class)($gestionado);
+
+        $entrega = WebhookEntrega::sole();
+        expect($entrega->webhook_endpoint_id)->toBe($delPartner->id)
+            ->and($entrega->evento)->toBe('cuota.sublimite_por_agotarse')
+            ->and($entrega->payload['contribuyente'])->toBe(['id' => $gestionado->uuid, 'ruc' => $gestionado->ruc])
+            ->and($entrega->payload['datos'])->toBe([
+                'umbral' => 100,
+                'emisionesDelMes' => 10,
+                'limiteMensual' => 10,
+                'periodo' => now()->format('Y-m'),
+                'renuevaEl' => now()->addMonthNoOverflow()->startOfMonth()->toDateString(),
+            ]);
+    });
+
+    it('avisa cada umbral del sublímite una sola vez por mes', function () {
+        [$partner, $gestionado] = gestionado_con_sublimite(8);
+        $avisar = app(AvisarConsumoDeCuota::class);
+
+        $avisar($gestionado);
+        Comprobante::factory()->create(['contribuyente_id' => $gestionado->id]); // 9: sigue en 80 %
+        $avisar($gestionado);
+        Comprobante::factory()->create(['contribuyente_id' => $gestionado->id]); // 10: 100 %
+        $avisar($gestionado);
+        $avisar($gestionado);
+
+        Notification::assertSentToTimes($partner, SublimitePorAgotarse::class, 2);
+        Notification::assertSentTo($partner, SublimitePorAgotarse::class, fn (SublimitePorAgotarse $aviso): bool => $aviso->umbral === 100);
+    });
+
+    it('si el partner cambia el sublímite, vuelve a avisar sobre el nuevo valor', function () {
+        [$partner, $gestionado] = gestionado_con_sublimite(10);
+        $avisar = app(AvisarConsumoDeCuota::class);
+
+        $avisar($gestionado); // 10 de 10: 100 %
+        $gestionado->update(['limite_mensual' => 12]);
+        $avisar($gestionado); // 10 de 12: 83 %
+
+        Notification::assertSentToTimes($partner, SublimitePorAgotarse::class, 2);
+        Notification::assertSentTo(
+            $partner,
+            SublimitePorAgotarse::class,
+            fn (SublimitePorAgotarse $aviso): bool => $aviso->umbral === 80 && $aviso->limite === 12,
+        );
+    });
+
+    it('el aviso de cuota del plan no consume el del sublímite', function () {
+        [$partner, $gestionado] = gestionado_con_sublimite(8);
+        // avisado al 100 % este mes cuando todavía era directo
+        $gestionado->update(['cuota_avisada_periodo' => now()->format('Y-m'), 'cuota_avisada_umbral' => 100]);
+
+        app(AvisarConsumoDeCuota::class)($gestionado);
+
+        Notification::assertSentTo($partner, SublimitePorAgotarse::class, fn (SublimitePorAgotarse $aviso): bool => $aviso->umbral === 80);
+    });
+
+    it('sin sublímite no hay aviso de sublímite', function () {
+        [$partner, $gestionado] = gestionado_con_sublimite(50);
+        $gestionado->update(['limite_mensual' => null]);
+
+        app(AvisarConsumoDeCuota::class)($gestionado);
+
+        Notification::assertNotSentTo($partner, SublimitePorAgotarse::class);
+    });
+
+    it('avisa el pool y el sublímite por separado cuando la misma emisión cruza ambos', function () {
+        [$partner, $gestionado] = partner_con_consumo(4);
+        $gestionado->update(['limite_mensual' => 5]);
+
+        app(AvisarConsumoDeCuota::class)($gestionado); // pool 8 de 10, sublímite 4 de 5
+
+        Notification::assertSentTo($partner, CuotaDelPartnerPorAgotarse::class, fn (CuotaDelPartnerPorAgotarse $aviso): bool => $aviso->umbral === 80);
+        Notification::assertSentTo($partner, SublimitePorAgotarse::class, fn (SublimitePorAgotarse $aviso): bool => $aviso->umbral === 80);
+    });
+
+    it('el aviso nombra al contribuyente y aclara que solo él deja de emitir', function () {
+        $partner = Partner::factory()->create();
+
+        $al80 = (new SublimitePorAgotarse('uuid', 'Ferretería El Clavo', 80, 8, 10))->toArray($partner);
+        $agotado = (new SublimitePorAgotarse('uuid', 'Ferretería El Clavo', 100, 10, 10))->toArray($partner);
+
+        expect($al80['titulo'])->toBe('Ferretería El Clavo usó el 80 % de su sublímite mensual')
+            ->and($al80['mensaje'])->toBe('Lleva 8 de los 10 comprobantes que le asignaste este mes')
+            ->and($al80['url'])->toBe('/partner/contribuyentes')
+            ->and($agotado['titulo'])->toBe('Ferretería El Clavo agotó su sublímite mensual')
+            ->and($agotado['mensaje'])->toBe('Emitió los 10 comprobantes que le asignaste este mes: no podrá emitir hasta el '
+                .now()->addMonthNoOverflow()->startOfMonth()->format('d/m/Y'));
+
+        $correo = (new SublimitePorAgotarse('uuid', 'Ferretería El Clavo', 100, 10, 10))->toMail($partner);
+        expect($correo->subject)->toBe('Ferretería El Clavo agotó su sublímite mensual')
+            ->and((string) $correo->render())->toContain('tus demás contribuyentes siguen emitiendo')
+            ->toContain(route('partner.contribuyentes'));
+    });
+
+    it('la emisión on-behalf que agota el sublímite avisa al partner', function () {
+        $this->app->instance(SriGateway::class, new FakeSriGateway);
+        $this->app->instance(XmlSigner::class, new FakeXmlSigner);
+        config()->set('sri.autorizacion.espera_ms', 0);
+        Storage::fake();
+
+        $partner = actuar_como_partner(['cuota_mensual' => 100]);
+        $gestionado = contribuyente_gestionado($partner);
+        $gestionado->update(['limite_mensual' => 1]);
+
+        $this->postJson(
+            route('api.v1.comprobantes.emitir'),
+            payload_emision('factura'),
+            ['X-Contribuyente' => $gestionado->uuid],
+        )->assertSuccessful();
+
+        Notification::assertSentTo($partner, SublimitePorAgotarse::class, fn (SublimitePorAgotarse $aviso): bool => $aviso->umbral === 100);
+        Notification::assertNotSentTo($partner, CuotaDelPartnerPorAgotarse::class);
     });
 });

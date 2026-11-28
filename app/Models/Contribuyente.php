@@ -47,6 +47,9 @@ use SensitiveParameter;
  * @property int|null $limite_mensual sublímite dentro de la cuota pool del partner
  * @property string|null $cuota_avisada_periodo aaaa-mm del último aviso de consumo de cuota
  * @property int|null $cuota_avisada_umbral último umbral avisado (%) en ese mes
+ * @property string|null $sublimite_avisado_periodo aaaa-mm del último aviso al partner de consumo del sublímite
+ * @property int|null $sublimite_avisado_umbral último umbral del sublímite avisado (%) en ese mes
+ * @property int|null $sublimite_avisado_sobre valor del sublímite cuando se avisó
  * @property-read Plan|null $plan
  * @property-read Partner|null $partner
  */
