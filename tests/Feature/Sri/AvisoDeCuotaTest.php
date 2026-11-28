@@ -133,6 +133,33 @@ it('al mes siguiente vuelve a avisar', function () {
     Notification::assertSentTo($usuario, CuotaPorAgotarse::class, fn (CuotaPorAgotarse $aviso): bool => $aviso->umbral === 80);
 });
 
+it('al cambiar a un plan con otra cuota, vuelve a avisar sobre la cuota nueva', function () {
+    [$contribuyente, $usuario] = contribuyente_con_consumo(10);
+    $avisar = app(AvisarConsumoDeCuota::class);
+
+    $avisar($contribuyente); // 10 de 10: 100 %
+    $contribuyente->update(['plan_id' => Plan::factory()->conCuota(12)->create()->id]);
+    $avisar($contribuyente->refresh()); // 10 de 12: 83 %
+
+    Notification::assertSentToTimes($usuario, CuotaPorAgotarse::class, 2);
+    Notification::assertSentTo(
+        $usuario,
+        CuotaPorAgotarse::class,
+        fn (CuotaPorAgotarse $aviso): bool => $aviso->umbral === 80 && $aviso->cuota === 12,
+    );
+});
+
+it('un plan nuevo con la misma cuota no repite el aviso', function () {
+    [$contribuyente, $usuario] = contribuyente_con_consumo(8);
+    $avisar = app(AvisarConsumoDeCuota::class);
+
+    $avisar($contribuyente);
+    $contribuyente->update(['plan_id' => Plan::factory()->conCuota(10)->create()->id]);
+    $avisar($contribuyente->refresh());
+
+    Notification::assertSentToTimes($usuario, CuotaPorAgotarse::class, 1);
+});
+
 it('no avisa a los usuarios de contribuyentes sin plan ni de gestionados por un partner', function () {
     $sinPlan = Contribuyente::factory()->create();
     User::factory()->create(['contribuyente_id' => $sinPlan->id]);
@@ -232,6 +259,22 @@ describe('cuota pool del partner', function () {
 
         Notification::assertSentToTimes($partner, CuotaDelPartnerPorAgotarse::class, 1);
         expect(WebhookEntrega::count())->toBe(1);
+    });
+
+    it('al ampliar la cuota pool, vuelve a avisar sobre la cuota nueva', function () {
+        [$partner, $gestionado] = partner_con_consumo(5);
+        $avisar = app(AvisarConsumoDeCuota::class);
+
+        $avisar($gestionado); // 10 de 10: 100 %
+        $partner->update(['cuota_mensual' => 12]);
+        $avisar($gestionado->refresh()); // 10 de 12: 83 %
+
+        Notification::assertSentToTimes($partner, CuotaDelPartnerPorAgotarse::class, 2);
+        Notification::assertSentTo(
+            $partner,
+            CuotaDelPartnerPorAgotarse::class,
+            fn (CuotaDelPartnerPorAgotarse $aviso): bool => $aviso->umbral === 80 && $aviso->cuota === 12,
+        );
     });
 
     it('un partner sin cuota (ilimitado) no recibe avisos', function () {

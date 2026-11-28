@@ -66,8 +66,9 @@ info:
     `cuota.sublimite_por_agotarse` cuando un contribuyente gestionado
     llega al 80 % y al 100 % del sublímite que el partner le fijó
     (`limite_mensual`; al 100 % solo ese contribuyente deja de emitir,
-    aunque el pool tenga espacio). Si el partner cambia el sublímite, los
-    umbrales se vuelven a notificar sobre el nuevo valor. Solo
+    aunque el pool tenga espacio). Si la cuota pool o el sublímite
+    cambian a mitad de mes, los umbrales se vuelven a notificar sobre el
+    nuevo valor. Solo
     los reciben endpoints de partner, y un endpoint de contribuyente no
     puede suscribirse a ellos (`422`).
 

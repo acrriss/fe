@@ -29,8 +29,9 @@ use Illuminate\Support\Facades\Notification;
  * Cada umbral se avisa una sola vez por mes. El UPDATE condicional sobre
  * `cuota_avisada_*` (o `sublimite_avisado_*`) lo garantiza aun con
  * emisiones simultáneas: solo la petición que logra subir el umbral
- * avisado notifica. Si el partner cambia el sublímite, los umbrales se
- * vuelven a avisar sobre el nuevo valor.
+ * avisado notifica. Si la cuota cambia a mitad de mes (cambio de plan,
+ * ampliación del pool, nuevo sublímite), los umbrales se vuelven a avisar
+ * sobre la cuota nueva.
  *
  * Costo (pendiente de escalabilidad): emisionesDelMes() hace un COUNT de
  * los comprobantes del mes en cada emisión, y en el caso del partner
@@ -67,7 +68,7 @@ class AvisarConsumoDeCuota
         $emisiones = $contribuyente->emisionesDelMes();
         $umbral = $this->umbralAlcanzado($emisiones, $plan->cuota_mensual);
 
-        if ($umbral === null || ! $this->registrarAviso(Contribuyente::query()->whereKey($contribuyente->id), 'cuota_avisada', $umbral)) {
+        if ($umbral === null || ! $this->registrarAviso(Contribuyente::query()->whereKey($contribuyente->id), 'cuota_avisada', $umbral, $plan->cuota_mensual)) {
             return;
         }
 
@@ -88,7 +89,7 @@ class AvisarConsumoDeCuota
         $emisiones = $partner->emisionesDelMes();
         $umbral = $this->umbralAlcanzado($emisiones, $cuota);
 
-        if ($umbral === null || ! $this->registrarAviso(Partner::query()->whereKey($partner->id), 'cuota_avisada', $umbral)) {
+        if ($umbral === null || ! $this->registrarAviso(Partner::query()->whereKey($partner->id), 'cuota_avisada', $umbral, $cuota)) {
             return;
         }
 
@@ -157,14 +158,14 @@ class AvisarConsumoDeCuota
 
     /**
      * Sube el umbral avisado del mes si todavía no llegaba a este. Devuelve
-     * si esta petición fue la que lo subió. Con `$sobre` (el sublímite
-     * vigente), un aviso dado sobre otro valor no cuenta: el partner cambió
-     * el sublímite y los umbrales se avisan de nuevo.
+     * si esta petición fue la que lo subió. Un aviso dado sobre otra cuota
+     * (`$sobre` es la vigente) no cuenta: la cuota cambió y los umbrales se
+     * avisan de nuevo.
      *
      * @param  Builder<Contribuyente>|Builder<Partner>  $titular
      * @param  'cuota_avisada'|'sublimite_avisado'  $marca  prefijo de las columnas del aviso
      */
-    private function registrarAviso(Builder $titular, string $marca, int $umbral, ?int $sobre = null): bool
+    private function registrarAviso(Builder $titular, string $marca, int $umbral, int $sobre): bool
     {
         $periodo = now()->format('Y-m');
 
@@ -173,17 +174,14 @@ class AvisarConsumoDeCuota
                 $query->whereNull("{$marca}_periodo")
                     ->orWhere("{$marca}_periodo", '!=', $periodo)
                     ->orWhereNull("{$marca}_umbral")
-                    ->orWhere("{$marca}_umbral", '<', $umbral);
-
-                if ($sobre !== null) {
-                    $query->orWhereNull("{$marca}_sobre")
-                        ->orWhere("{$marca}_sobre", '!=', $sobre);
-                }
+                    ->orWhere("{$marca}_umbral", '<', $umbral)
+                    ->orWhereNull("{$marca}_sobre")
+                    ->orWhere("{$marca}_sobre", '!=', $sobre);
             })
             ->update([
                 "{$marca}_periodo" => $periodo,
                 "{$marca}_umbral" => $umbral,
-                ...($sobre !== null ? ["{$marca}_sobre" => $sobre] : []),
+                "{$marca}_sobre" => $sobre,
             ]);
 
         return $actualizados === 1;
