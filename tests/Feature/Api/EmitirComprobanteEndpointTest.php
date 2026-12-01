@@ -3,6 +3,7 @@
 use App\Models\Comprobante;
 use App\Sri\Contracts\SriGateway;
 use App\Sri\Contracts\XmlSigner;
+use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Firma\FakeXmlSigner;
 use App\Sri\Gateways\FakeSriGateway;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -45,6 +46,17 @@ it('responde 422 con los mensajes del SRI cuando el comprobante es devuelto', fu
         ->assertUnprocessable()
         ->assertJsonPath('emitido', false)
         ->assertJsonPath('etapa', 'recepcion');
+});
+
+it('no deja devuelto un comprobante cuya clave ya registró el SRI: lo resuelve con la autorización', function () {
+    $this->gateway->devolverEnRecepcion('43', 'CLAVE ACCESO REGISTRADA');
+
+    $this->postJson(route('api.v1.comprobantes.emitir'), payload_emision('factura'))
+        ->assertSuccessful()
+        ->assertJsonPath('emitido', true)
+        ->assertJsonPath('autorizacion.estado', 'AUTORIZADO');
+
+    expect(Comprobante::sole()->estado)->toBe(EstadoComprobante::Autorizado);
 });
 
 it('responde 422 con la clave de acceso cuando la autorización es rechazada', function () {

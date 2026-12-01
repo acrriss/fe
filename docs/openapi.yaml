@@ -588,6 +588,15 @@ paths:
         payload trae `claveAcceso`, debe ser la del intento original. El
         registro se reutiliza (mismo id), por lo que el reintento no
         consume cuota adicional. Admite `?async=1` igual que la emisión.
+
+        Si el SRI ya tiene la clave (la recibió en un intento cuya
+        respuesta se perdió, o aún la procesa), recepción la devuelve con
+        el código 43 (clave de acceso registrada) o 70 (clave de acceso en
+        procesamiento). fe no lo trata como una devolución, ni aquí ni en
+        la emisión: consulta la autorización y el comprobante termina
+        `autorizado`, `no_autorizado` o, si el SRI aún no la resuelve,
+        `recibido`. Por eso esos códigos nunca dejan un comprobante
+        `devuelto`.
       parameters:
         - name: id
           in: path

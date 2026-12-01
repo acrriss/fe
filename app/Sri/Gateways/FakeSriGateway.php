@@ -44,6 +44,12 @@ final class FakeSriGateway implements SriGateway
     private array $validez = [];
 
     /**
+     * Mensaje con el que recepción devuelve los comprobantes, si se fijó
+     * uno con devolverEnRecepcion().
+     */
+    private ?MensajeSri $devolucionEnRecepcion = null;
+
+    /**
      * Simula el estado vigente de un comprobante en el SRI (p. ej. una
      * anulación hecha en SRI en Línea): PENDIENTE DE ANULAR, ANULADO,
      * RECHAZADA…
@@ -71,6 +77,17 @@ final class FakeSriGateway implements SriGateway
         return $this;
     }
 
+    /**
+     * Recepción devuelve con un código concreto de la tabla de errores
+     * (p. ej. 43, clave de acceso registrada).
+     */
+    public function devolverEnRecepcion(string $identificador, string $mensaje): self
+    {
+        $this->devolucionEnRecepcion = new MensajeSri($identificador, $mensaje, 'ERROR');
+
+        return $this;
+    }
+
     public function rechazarAutorizacion(): self
     {
         $this->rechazar = true;
@@ -93,6 +110,10 @@ final class FakeSriGateway implements SriGateway
     public function recibir(string $xmlFirmado, Ambiente $ambiente): RespuestaRecepcion
     {
         $this->xmlRecibido = $xmlFirmado;
+
+        if ($this->devolucionEnRecepcion !== null) {
+            return new RespuestaRecepcion('DEVUELTA', [$this->devolucionEnRecepcion]);
+        }
 
         if ($this->devolver) {
             return new RespuestaRecepcion('DEVUELTA', [
