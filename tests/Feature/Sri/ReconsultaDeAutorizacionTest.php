@@ -66,6 +66,20 @@ describe('la emisión deja programada la reconsulta', function () {
         );
     });
 
+    it('la programa cuando recepción responde 70 (clave en procesamiento) y el SRI aún no autoriza', function () {
+        actuar_como_contribuyente();
+        $this->gateway->devolverEnRecepcion('70', 'CLAVE DE ACCESO EN PROCESAMIENTO')->dejarEnProcesamiento();
+
+        $respuesta = $this->postJson(route('api.v1.comprobantes.emitir'), payload_emision('factura'));
+
+        // no se reenvía ni queda devuelto (nota 2, §9.18): la reconsulta lo resuelve
+        $respuesta->assertUnprocessable()->assertJsonPath('etapa', 'autorizacion_pendiente');
+        $registro = Comprobante::where('uuid', $respuesta->json('id'))->sole();
+
+        expect($registro->estado)->toBe(EstadoComprobante::Recibido);
+        Queue::assertPushed(ReconsultarAutorizacionJob::class, fn (ReconsultarAutorizacionJob $job): bool => $job->registro->is($registro));
+    });
+
     it('el flujo asíncrono también la programa', function () {
         $this->gateway->dejarEnProcesamiento();
         $registro = registro_pendiente();
@@ -246,8 +260,9 @@ describe('el candado de la emisión', function () {
         Cache::lock(BloqueoDeEmision::clave($registro), 60)->get();
 
         $this->postJson(route('api.v1.comprobantes.reintentar', $registro), payload_emision('factura'))
-            ->assertStatus(409)
-            ->assertJsonPath('message', 'El comprobante tiene una emisión en curso; consulte su estado en unos segundos.');
+            ->assertConflict()
+            ->assertJsonPath('codigo', 'emision_en_curso')
+            ->assertHeader('Retry-After', '5');
 
         expect($this->gateway->xmlRecibido)->toBeNull();
     });

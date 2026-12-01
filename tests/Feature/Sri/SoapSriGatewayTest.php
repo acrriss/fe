@@ -29,6 +29,7 @@ it('construye el cliente desde el WSDL local, con las operaciones del SRI', func
 })->with([
     'recepción' => ['recepcion', 'validarComprobante'],
     'autorización' => ['autorizacion', 'autorizacionComprobante'],
+    'consulta de validez' => ['consulta', 'consultarEstadoAutorizacionComprobante'],
 ]);
 
 it('apunta al endpoint del ambiente, no al soap:address del WSDL', function (Ambiente $ambiente, string $host) {
@@ -57,7 +58,7 @@ class ClienteSoapEspia extends SoapClient
     }
 }
 
-it('acota el tiempo de respuesta solo durante la llamada', function () {
+it('acota el tiempo de respuesta solo durante la llamada', function (Closure $llamar) {
     config()->set('sri.soap.timeout_respuesta', 7);
     ini_set('default_socket_timeout', '60');
 
@@ -69,11 +70,15 @@ it('acota el tiempo de respuesta solo durante la llamada', function () {
         }
     };
 
-    $gateway->autorizar(clave_acceso_de_prueba('factura'), Ambiente::Pruebas);
+    ClienteSoapEspia::$timeoutDuranteLaLlamada = null;
+    $llamar($gateway);
 
     expect(ClienteSoapEspia::$timeoutDuranteLaLlamada)->toBe('7')
         ->and(ini_get('default_socket_timeout'))->toBe('60');
-});
+})->with([
+    'autorización' => fn (SoapSriGateway $gateway) => $gateway->autorizar(clave_acceso_de_prueba('factura'), Ambiente::Pruebas),
+    'consulta de validez' => fn (SoapSriGateway $gateway) => $gateway->consultarEstado(clave_acceso_de_prueba('factura'), Ambiente::Pruebas),
+]);
 
 it('un endpoint caído falla rápido como error técnico y restaura el timeout', function () {
     config()->set('sri.endpoints.pruebas.recepcion', 'http://127.0.0.1:1/recepcion');

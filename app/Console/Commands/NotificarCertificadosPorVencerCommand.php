@@ -4,20 +4,29 @@ namespace App\Console\Commands;
 
 use App\Models\Contribuyente;
 use App\Models\WebhookEndpoint;
+use App\Notifications\CertificadoPorVencer;
 use App\Sri\Enums\EventoWebhook;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Notification;
 
 /**
- * Publica el evento `certificado.por_vencer` (§11) para los contribuyentes
- * cuyo certificado vence exactamente en alguno de los umbrales
- * configurados (30/7/1 días por defecto). Programado a diario: cada
- * umbral dispara una sola vez, sin necesidad de registrar avisos previos.
+ * Avisa de los certificados que vencen exactamente en alguno de los
+ * umbrales configurados (30/7/1 días por defecto): publica el webhook
+ * `certificado.por_vencer` (§11) para el integrador y notifica a los
+ * usuarios del contribuyente (campana y correo). Programado a diario:
+ * cada umbral dispara una sola vez, sin necesidad de registrar avisos
+ * previos.
+ *
+ * El evento dice si fe avisó por correo (`notificadoPorCorreo`): un
+ * contribuyente aprovisionado por un partner no tiene usuarios en el
+ * panel, así que el integrador sabe cuándo le toca avisar a él y cuándo
+ * duplicaría el correo.
  */
 class NotificarCertificadosPorVencerCommand extends Command
 {
     protected $signature = 'webhooks:certificados-por-vencer';
 
-    protected $description = 'Publica certificado.por_vencer para los certificados que vencen en los umbrales configurados';
+    protected $description = 'Avisa (webhook certificado.por_vencer y notificación) de los certificados que vencen en los umbrales configurados';
 
     public function handle(): int
     {
@@ -33,11 +42,20 @@ class NotificarCertificadosPorVencerCommand extends Command
                 ->get();
 
             foreach ($porVencer as $contribuyente) {
+                $validoHasta = $contribuyente->certificado_valido_hasta;
+                $usuarios = $contribuyente->destinatariosDeNotificaciones();
+                $notificadoPorCorreo = $validoHasta !== null && $usuarios->isNotEmpty();
+
                 WebhookEndpoint::publicar(EventoWebhook::CertificadoPorVencer, $contribuyente, [
                     'titular' => $contribuyente->certificado_titular,
-                    'validoHasta' => $contribuyente->certificado_valido_hasta?->toIso8601String(),
+                    'validoHasta' => $validoHasta?->toIso8601String(),
                     'diasRestantes' => $dias,
+                    'notificadoPorCorreo' => $notificadoPorCorreo,
                 ]);
+
+                if ($notificadoPorCorreo) {
+                    Notification::send($usuarios, new CertificadoPorVencer($dias, $validoHasta));
+                }
 
                 $notificados++;
             }

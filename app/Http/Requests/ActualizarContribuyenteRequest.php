@@ -19,9 +19,9 @@ class ActualizarContribuyenteRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'razon_social' => ['sometimes', 'string', 'max:255'],
-            'nombre_comercial' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'dir_matriz' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'razon_social' => ['sometimes', 'string', 'max:300'],
+            'nombre_comercial' => ['sometimes', 'nullable', 'string', 'max:300'],
+            'dir_matriz' => ['sometimes', 'nullable', 'string', 'max:300'],
             'limite_mensual' => ['sometimes', 'nullable', 'integer', 'min:1'],
             ...$this->reglasLeyendasEmisor(),
         ];

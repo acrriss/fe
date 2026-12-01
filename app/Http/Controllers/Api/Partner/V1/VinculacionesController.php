@@ -6,9 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\VinculacionResource;
 use App\Models\Contribuyente;
 use App\Models\Partner;
-use App\Sri\Enums\EstadoVinculacion;
 use App\Sri\Exceptions\DatoInvalido;
 use App\Sri\ValueObjects\Ruc;
+use App\Sri\Vinculacion\SolicitarVinculacion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -21,7 +21,7 @@ use Illuminate\Validation\ValidationException;
  */
 class VinculacionesController extends Controller
 {
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, SolicitarVinculacion $solicitar): JsonResponse
     {
         $request->validate(['ruc' => ['required', 'string']]);
 
@@ -49,23 +49,11 @@ class VinculacionesController extends Controller
             'El contribuyente ya es gestionado por otro partner.',
         );
 
-        $pendiente = $partner->vinculaciones()
-            ->where('contribuyente_id', $contribuyente->id)
-            ->where('estado', EstadoVinculacion::Pendiente)
-            ->first();
-
-        if ($pendiente !== null) {
-            return (new VinculacionResource($pendiente))->response();
-        }
-
-        $vinculacion = $partner->vinculaciones()->create([
-            'contribuyente_id' => $contribuyente->id,
-            'estado' => EstadoVinculacion::Pendiente,
-        ]);
+        $vinculacion = $solicitar($partner, $contribuyente);
 
         return (new VinculacionResource($vinculacion))
             ->response()
-            ->setStatusCode(201);
+            ->setStatusCode($vinculacion->wasRecentlyCreated ? 201 : 200);
     }
 
     public function index(Request $request): AnonymousResourceCollection

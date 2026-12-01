@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\ConsultarValidezJob;
 use App\Jobs\EnviarWebhookJob;
 use App\Jobs\ProcesarComprobanteJob;
 use App\Jobs\ReconsultarAutorizacionJob;
@@ -61,20 +62,17 @@ it('cada cola tiene su propio supervisor de Horizon', function () {
     }
 });
 
-it('cada flujo se encola en su cola', function (Closure $despachar, string $cola) {
+it('cada flujo se encola en su cola', function (Closure $despachar, string $cola, string $job) {
     Queue::fake();
 
     $despachar();
 
-    Queue::assertPushedOn($cola, match ($cola) {
-        'emision' => ProcesarComprobanteJob::class,
-        'autorizacion' => ReconsultarAutorizacionJob::class,
-        'webhooks' => EnviarWebhookJob::class,
-    });
+    Queue::assertPushedOn($cola, $job);
 })->with([
-    'emisión' => [fn () => ProcesarComprobanteJob::dispatch(Comprobante::factory()->create()), 'emision'],
-    'reconsulta' => [fn () => ReconsultarAutorizacionJob::programar(Comprobante::factory()->recibido()->create()), 'autorizacion'],
-    'webhooks' => [fn () => EnviarWebhookJob::dispatch(WebhookEntrega::factory()->create()), 'webhooks'],
+    'emisión' => [fn () => ProcesarComprobanteJob::dispatch(Comprobante::factory()->create()), 'emision', ProcesarComprobanteJob::class],
+    'reconsulta' => [fn () => ReconsultarAutorizacionJob::programar(Comprobante::factory()->recibido()->create()), 'autorizacion', ReconsultarAutorizacionJob::class],
+    'consulta de validez' => [fn () => ConsultarValidezJob::dispatch(Comprobante::factory()->conAnulacion()->create()), 'autorizacion', ConsultarValidezJob::class],
+    'webhooks' => [fn () => EnviarWebhookJob::dispatch(WebhookEntrega::factory()->create()), 'webhooks', EnviarWebhookJob::class],
 ]);
 
 it('el bloqueo de la emisión dura más que el job más largo', function () {

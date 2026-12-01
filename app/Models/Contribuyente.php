@@ -12,6 +12,7 @@ use App\Sri\Ride\LogoRide;
 use App\Sri\ValueObjects\CertificadoFirma;
 use App\Sri\ValueObjects\LeyendasEmisor;
 use Database\Factories\ContribuyenteFactory;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -44,6 +45,12 @@ use SensitiveParameter;
  * @property int|null $plan_id
  * @property int|null $partner_id
  * @property int|null $limite_mensual sublímite dentro de la cuota pool del partner
+ * @property string|null $cuota_avisada_periodo aaaa-mm del último aviso de consumo de cuota
+ * @property int|null $cuota_avisada_umbral último umbral avisado (%) en ese mes
+ * @property int|null $cuota_avisada_sobre cuota del plan vigente cuando se avisó
+ * @property string|null $sublimite_avisado_periodo aaaa-mm del último aviso al partner de consumo del sublímite
+ * @property int|null $sublimite_avisado_umbral último umbral del sublímite avisado (%) en ese mes
+ * @property int|null $sublimite_avisado_sobre valor del sublímite cuando se avisó
  * @property-read Plan|null $plan
  * @property-read Partner|null $partner
  */
@@ -74,6 +81,18 @@ class Contribuyente extends Model
     public function users(): HasMany
     {
         return $this->hasMany(User::class);
+    }
+
+    /**
+     * Quiénes reciben las notificaciones del contribuyente. Hoy, todos sus
+     * usuarios (cualquiera puede resolver lo que se le notifica); si
+     * llegan roles, el filtro va aquí.
+     *
+     * @return Collection<int, User>
+     */
+    public function destinatariosDeNotificaciones(): Collection
+    {
+        return $this->users()->get();
     }
 
     /**
@@ -224,16 +243,23 @@ class Contribuyente extends Model
         $partner = $this->partner;
 
         if ($partner !== null) {
-            if ($this->limite_mensual !== null && $this->emisionesDelMes() >= $this->limite_mensual) {
-                return true;
-            }
-
-            return $partner->agotoCuotaMensual();
+            return $this->agotoSublimite() || $partner->agotoCuotaMensual();
         }
 
         $plan = $this->plan;
 
         return $plan !== null && $this->emisionesDelMes() >= $plan->cuota_mensual;
+    }
+
+    /**
+     * Gestionado que agotó el sublímite mensual que le fijó su partner,
+     * aunque el pool del partner tenga espacio.
+     */
+    public function agotoSublimite(): bool
+    {
+        return $this->partner_id !== null
+            && $this->limite_mensual !== null
+            && $this->emisionesDelMes() >= $this->limite_mensual;
     }
 
     /**

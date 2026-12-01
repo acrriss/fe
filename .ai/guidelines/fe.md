@@ -35,9 +35,12 @@ controladores.
 
 # Reglas del dominio SRI
 
-- `codDoc` y `claveAcceso` SIEMPRE se derivan del tipo/servidor: se ignoran si
-  vienen en el payload. La clave de acceso solo se reutiliza en reintentos
-  (ficha §5.10) y validando que su prefijo determinista no cambió.
+- `codDoc` SIEMPRE se deriva del tipo: se ignora si viene en el payload.
+- `claveAcceso` es opcional en el payload: si viene, se valida contra el
+  comprobante (prefijo determinista + tipoEmision; el código numérico es libre,
+  §5.2) y se respeta; si no, la genera el servidor (`GenerarClaveAcceso::para`).
+  En reintentos manda la clave guardada (§5.10). Una clave repetida es 409
+  (`ClaveAccesoRegistrada`), nunca 500.
 - Los importes viajan como strings ("11.20") y las fechas como dd/mm/aaaa;
   no convertir a float jamás.
 - El XML del SRI representa colecciones como wrapper {detalles: {detalle: X}}
@@ -93,11 +96,26 @@ controladores.
   aplique, la etapa del fallo y los mensajes del SRI.
 - Cuando haya algún cambio que afecte el uso de los clientes de la API, asegúrate de actualizar la documentación.
 
+# Clientes de fe
+
+- fe documenta solo su contrato (`docs/openapi.yaml`) y la normativa del SRI.
+  Cómo lo consume un cliente concreto se documenta en el repositorio de ese
+  cliente, nunca en fe (ni en `PLAN.md`, ni en `docs/`, ni en la memoria). La
+  integración del POS (`../pos`) va en `../pos/docs/fe/`.
+- Motivo: gc (`../gc`) es otro cliente que se desarrolla en sala limpia
+  respecto del POS y lee fe. Cualquier cosa que fe cuente sobre el
+  funcionamiento interno del POS le llegaría.
+
 # Frontend (Inertia + Vue)
 
 - En `<script setup>` NUNCA declarar variables locales con el mismo nombre de
   un prop: lo sombrean silenciosamente en el template (bug ya sufrido en
   Configuracion.vue). Prefijo `form` para formularios (formCertificado).
+- Un prop de página NUNCA usa la clave de un prop compartido de
+  `HandleInertiaRequests` (`auth`, `flash`, `campana`…): Inertia lo
+  reemplaza en silencio en esa página (bug ya sufrido en
+  Panel/Notificaciones.vue, que dejó vacía la campana). Un prop compartido
+  nuevo lleva un nombre propio de su rol, no uno genérico de dominio.
 - Estados siempre con etiqueta + icono, nunca solo color (EstadoBadge).
 - Tras cambiar archivos .vue, correr `npm run build` (o avisarme si usas
   `npm run dev`).

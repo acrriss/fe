@@ -97,3 +97,52 @@ describe('parseAutorizacion', function () {
             ->and($respuesta->autorizado())->toBeFalse();
     });
 });
+
+describe('parseValidez (§8)', function () {
+    it('interpreta un comprobante vigente como en el ejemplo de la ficha', function () {
+        $respuesta = new SoapSriGateway()->parseValidez(soap([
+            'claveAcceso' => '2111202405176001321000110010010000001241234567810',
+            'mensajes' => new stdClass,
+            'estadoAutorizacion' => 'AUTORIZADO',
+            'tipoComprobante' => 'Nota de Débito',
+            'rucEmisor' => '1760013210001',
+            'fechaAutorizacion' => '2024-12-12T10:49:37-05:00',
+        ]));
+
+        expect($respuesta->autorizado())->toBeTrue()
+            ->and($respuesta->anulado())->toBeFalse()
+            ->and($respuesta->fechaAutorizacion?->format('Y-m-d'))->toBe('2024-12-12')
+            ->and($respuesta->mensajes)->toBeEmpty();
+    });
+
+    it('distingue los estados de anulación', function (string $estado, bool $pendiente, bool $anulado) {
+        $respuesta = new SoapSriGateway()->parseValidez(soap(['estadoAutorizacion' => $estado]));
+
+        expect($respuesta->pendienteDeAnular())->toBe($pendiente)
+            ->and($respuesta->anulado())->toBe($anulado)
+            ->and($respuesta->autorizado())->toBeFalse();
+    })->with([
+        'pendiente de anular' => ['PENDIENTE DE ANULAR', true, false],
+        'anulado' => ['ANULADO', false, true],
+        'no autorizado' => ['NO AUTORIZADO', false, false],
+    ]);
+
+    it('si la consulta falla toma estadoConsulta y sus mensajes', function () {
+        $respuesta = new SoapSriGateway()->parseValidez(soap([
+            'estadoConsulta' => 'RECHAZADA',
+            'claveAcceso' => '1510202407099313057500110010010000103591234567816',
+            'mensajes' => ['mensaje' => [
+                'identificador' => '99',
+                'mensaje' => 'ERROR AL CONSULTAR DATOS DEL SERVICIO WEB',
+                'informacionAdicional' => 'No es posible validar la clave de acceso ya que la fecha de emisión está fuera del rango permitido.',
+                'tipo' => 'ERROR',
+            ]],
+        ]));
+
+        expect($respuesta->estado)->toBe('RECHAZADA')
+            ->and($respuesta->autorizado())->toBeFalse()
+            ->and($respuesta->fechaAutorizacion)->toBeNull()
+            ->and($respuesta->mensajes)->toHaveCount(1)
+            ->and($respuesta->mensajes[0]->identificador)->toBe('99');
+    });
+});

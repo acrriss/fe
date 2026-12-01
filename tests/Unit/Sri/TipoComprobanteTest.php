@@ -25,3 +25,16 @@ it('usa la versión de esquema del legado (retención 1.0.0, resto 1.1.0)', func
         ->and(TipoComprobante::Factura->versionEsquema())->toBe('1.1.0')
         ->and(TipoComprobante::NotaCredito->versionEsquema())->toBe('1.1.0');
 });
+
+it('solo retenciones y notas de crédito/débito requieren aceptación del receptor para anularse (Art. 4)', function () {
+    $conAceptacion = array_filter(
+        TipoComprobante::cases(),
+        fn (TipoComprobante $tipo): bool => $tipo->anulacionRequiereAceptacion(),
+    );
+
+    expect(array_values($conAceptacion))->toBe([
+        TipoComprobante::NotaCredito,
+        TipoComprobante::NotaDebito,
+        TipoComprobante::ComprobanteRetencion,
+    ]);
+});

@@ -1,6 +1,7 @@
 <script setup>
 import { Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import CampanaNotificaciones from '../Componentes/CampanaNotificaciones.vue';
 
 const page = usePage();
 const partner = computed(() => page.props.auth.partner);
@@ -41,6 +42,7 @@ const esActivo = (ruta) =>
                     </div>
                 </div>
                 <div class="flex items-center gap-4">
+                    <CampanaNotificaciones base="/partner" />
                     <div class="text-right">
                         <p class="text-xs font-medium text-gray-900">{{ partner?.nombre }}</p>
                         <p class="text-xs text-gray-500">{{ partner?.email }}</p>

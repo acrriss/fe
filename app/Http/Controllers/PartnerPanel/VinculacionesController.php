@@ -6,9 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Contribuyente;
 use App\Models\Partner;
 use App\Models\Vinculacion;
-use App\Sri\Enums\EstadoVinculacion;
 use App\Sri\Exceptions\DatoInvalido;
 use App\Sri\ValueObjects\Ruc;
+use App\Sri\Vinculacion\SolicitarVinculacion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -45,7 +45,7 @@ class VinculacionesController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, SolicitarVinculacion $solicitar): RedirectResponse
     {
         $request->validate(['ruc' => ['required', 'string']]);
 
@@ -74,13 +74,7 @@ class VinculacionesController extends Controller
             ]);
         }
 
-        $partner->vinculaciones()
-            ->where('contribuyente_id', $contribuyente->id)
-            ->where('estado', EstadoVinculacion::Pendiente)
-            ->firstOr(fn () => $partner->vinculaciones()->create([
-                'contribuyente_id' => $contribuyente->id,
-                'estado' => EstadoVinculacion::Pendiente,
-            ]));
+        $solicitar($partner, $contribuyente);
 
         return redirect()->route('partner.vinculaciones')
             ->with('exito', "Solicitud enviada: el dueño de {$contribuyente->razon_social} debe aprobarla desde su panel.");

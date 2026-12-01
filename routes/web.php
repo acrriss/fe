@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\DescargarRideController;
 use App\Http\Controllers\Api\V1\DescargarXmlController;
 use App\Http\Controllers\CertificadoHospedadoController;
 use App\Http\Controllers\DocsController;
+use App\Http\Controllers\Notificaciones;
 use App\Http\Controllers\Panel;
 use App\Http\Controllers\PartnerPanel;
 use Illuminate\Support\Facades\Route;
@@ -46,6 +47,16 @@ Route::middleware('auth')->group(function () {
             ->name('comprobantes.ride');
         Route::get('comprobantes/{comprobante}/xml', DescargarXmlController::class)
             ->name('comprobantes.xml');
+        Route::post('comprobantes/{comprobante}/anular', Panel\AnularComprobanteController::class)
+            ->name('comprobantes.anular');
+
+        Route::get('notificaciones', Notificaciones\NotificacionesController::class)->name('notificaciones');
+        Route::get('notificaciones/campana', Notificaciones\CampanaController::class)
+            ->name('notificaciones.campana');
+        Route::post('notificaciones/leer', Notificaciones\MarcarNotificacionesLeidasController::class)
+            ->name('notificaciones.marcar-leidas');
+        Route::post('notificaciones/{id}/abrir', Notificaciones\AbrirNotificacionController::class)
+            ->name('notificaciones.abrir');
 
         Route::get('tokens', [Panel\TokensController::class, 'index'])->name('tokens');
         Route::post('tokens', [Panel\TokensController::class, 'store'])->name('tokens.store');
@@ -93,6 +104,14 @@ Route::prefix('partner')->name('partner.')->group(function () {
             ->name('vinculaciones');
         Route::post('vinculaciones', [PartnerPanel\VinculacionesController::class, 'store'])
             ->name('vinculaciones.solicitar');
+
+        Route::get('notificaciones', Notificaciones\NotificacionesController::class)->name('notificaciones');
+        Route::get('notificaciones/campana', Notificaciones\CampanaController::class)
+            ->name('notificaciones.campana');
+        Route::post('notificaciones/leer', Notificaciones\MarcarNotificacionesLeidasController::class)
+            ->name('notificaciones.marcar-leidas');
+        Route::post('notificaciones/{id}/abrir', Notificaciones\AbrirNotificacionController::class)
+            ->name('notificaciones.abrir');
 
         Route::get('tokens', [PartnerPanel\TokensController::class, 'index'])->name('tokens');
         Route::post('tokens', [PartnerPanel\TokensController::class, 'store'])->name('tokens.store');

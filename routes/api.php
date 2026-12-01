@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Partner\V1\EnlaceCertificadoController;
 use App\Http\Controllers\Api\Partner\V1\ListarContribuyentesController;
 use App\Http\Controllers\Api\Partner\V1\VinculacionesController;
 use App\Http\Controllers\Api\Partner\V1\WebhooksController as PartnerWebhooksController;
+use App\Http\Controllers\Api\V1\AnularComprobanteController;
 use App\Http\Controllers\Api\V1\CatalogosController;
 use App\Http\Controllers\Api\V1\ConsultarComprobanteController;
 use App\Http\Controllers\Api\V1\DescargarRideController;
@@ -58,6 +59,11 @@ Route::prefix('v1')->group(function () {
         Route::post('comprobantes/{comprobante}/reintentar', ReintentarComprobanteController::class)
             ->middleware(ManejarIdempotencia::class)
             ->name('api.v1.comprobantes.reintentar');
+
+        // El SRI no tiene servicio para anular: se avisa aquí y fe concilia
+        // con la consulta de validez (§8)
+        Route::post('comprobantes/{comprobante}/anular', AnularComprobanteController::class)
+            ->name('api.v1.comprobantes.anular');
 
         Route::get('comprobantes/{comprobante}/ride', DescargarRideController::class)
             ->name('api.v1.comprobantes.ride');

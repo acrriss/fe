@@ -38,7 +38,7 @@ trait GestionaWebhooks
         $request->validate([
             'url' => ['required', 'url:http,https', 'max:255'],
             'eventos' => ['required', 'array', 'min:1'],
-            'eventos.*' => ['string', Rule::in(EventoWebhook::valores())],
+            'eventos.*' => ['string', Rule::in(EventoWebhook::valoresPara($this->suscriptor($request)))],
         ]);
 
         $endpoint = new WebhookEndpoint([

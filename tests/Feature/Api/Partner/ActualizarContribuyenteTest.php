@@ -16,6 +16,31 @@ it('actualiza datos y sublímite de un gestionado', function () {
     expect($gestionado->refresh()->limite_mensual)->toBe(50);
 });
 
+it('acepta datos del emisor de hasta 300 caracteres, como la ficha técnica', function () {
+    $partner = actuar_como_partner();
+    $gestionado = contribuyente_gestionado($partner);
+    $largo = str_repeat('A', 300);
+
+    $this->patchJson(route('api.partner.v1.contribuyentes.actualizar', $gestionado->uuid), [
+        'razon_social' => $largo,
+        'nombre_comercial' => $largo,
+        'dir_matriz' => $largo,
+    ])->assertSuccessful()
+        ->assertJsonPath('data.razonSocial', $largo)
+        ->assertJsonPath('data.nombreComercial', $largo)
+        ->assertJsonPath('data.dirMatriz', $largo);
+});
+
+it('rechaza datos del emisor de más de 300 caracteres: :dataset', function (string $campo) {
+    $partner = actuar_como_partner();
+    $gestionado = contribuyente_gestionado($partner);
+
+    $this->patchJson(route('api.partner.v1.contribuyentes.actualizar', $gestionado->uuid), [
+        $campo => str_repeat('A', 301),
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors($campo);
+})->with(['razon_social', 'nombre_comercial', 'dir_matriz']);
+
 it('permite quitar el sublímite con null', function () {
     $partner = actuar_como_partner();
     $gestionado = contribuyente_gestionado($partner, ['limite_mensual' => 50]);

@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\ConciliarAnulacionesJob;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -19,5 +20,12 @@ Schedule::command('comprobantes:reconciliar')
     ->withoutOverlapping()
     ->onOneServer();
 
-// Poda de claves de idempotencia expiradas (ClaveIdempotencia, §11).
+// Conciliación de las anulaciones en curso con la consulta de validez del
+// SRI (§8). Una factura anulada en SRI en Línea se refleja al instante,
+// así que cada 15 minutos basta para avisar al integrador a tiempo.
+Schedule::job(new ConciliarAnulacionesJob)->everyFifteenMinutes();
+
+// Poda de modelos Prunable: claves de idempotencia expiradas
+// (ClaveIdempotencia, §11) y notificaciones leídas hace más de 90 días
+// (Notificacion).
 Schedule::command('model:prune')->daily();

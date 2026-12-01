@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Panel;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\ResolverContribuyente;
 use App\Models\Comprobante;
+use App\Sri\Enums\EstadoAnulacion;
+use App\Sri\Enums\EstadoComprobante;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -36,6 +38,11 @@ class ComprobantesController extends Controller
                 'importeTotal' => $comprobante->importe_total,
                 'emitidoEn' => $comprobante->emitido_en?->toDateString(),
                 'tieneXml' => $comprobante->xml_path !== null,
+                'anulacion' => $comprobante->anulacion?->value,
+                // el plazo y el consumidor final los decide el servidor al
+                // pedirla: calcularlos aquí exigiría leer el XML de cada fila
+                'anulable' => $comprobante->estado === EstadoComprobante::Autorizado
+                    && in_array($comprobante->anulacion, [null, EstadoAnulacion::SinEfecto], true),
             ]);
 
         return Inertia::render('Panel/Comprobantes', [

@@ -1,10 +1,15 @@
 <?php
 
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Sri\Enums\CodigoError;
+use App\Sri\Exceptions\AnulacionNoPermitida;
+use App\Sri\Exceptions\ClaveAccesoRegistrada;
 use App\Sri\Exceptions\DatoInvalido;
+use App\Sri\Exceptions\ErrorDeApi;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -47,6 +52,61 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => $excepcion->getMessage(),
                     'errors' => ['comprobante' => [$excepcion->getMessage()]],
                 ], 422);
+            }
+
+            return null;
+        });
+
+        // Una anulación que la normativa no permite es un 422 accionable; si
+        // es por el estado del comprobante (no autorizado, ya anulado), un
+        // conflicto con el recurso (409).
+        $exceptions->render(function (AnulacionNoPermitida $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $excepcion->getMessage(),
+                    'errors' => ['anulacion' => [$excepcion->getMessage()]],
+                ], $excepcion->porEstado ? 409 : 422);
+            }
+
+            return null;
+        });
+
+        // Una clave de acceso repetida choca con un comprobante que ya
+        // existe (409): se devuelve su id para reintentarlo o consultarlo.
+        $exceptions->render(function (ClaveAccesoRegistrada $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $excepcion->getMessage(),
+                    'codigo' => CodigoError::ClaveAccesoRegistrada->value,
+                    'id' => $excepcion->comprobanteId,
+                    'claveAcceso' => $excepcion->claveAcceso->value,
+                ], 409);
+            }
+
+            return null;
+        });
+
+        // Errores con código estable (`codigo`): el integrador los distingue
+        // sin leer el texto, que puede cambiar.
+        $exceptions->render(function (ErrorDeApi $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $excepcion->getMessage(),
+                    'codigo' => $excepcion->codigo->value,
+                ], $excepcion->getStatusCode(), $excepcion->getHeaders());
+            }
+
+            return null;
+        });
+
+        // El límite por minuto conserva las cabeceras del limitador
+        // (Retry-After, X-RateLimit-*) y suma su código.
+        $exceptions->render(function (ThrottleRequestsException $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Se superó el límite de peticiones por minuto; reintente cuando indique Retry-After.',
+                    'codigo' => CodigoError::LimitePorMinuto->value,
+                ], 429, $excepcion->getHeaders());
             }
 
             return null;

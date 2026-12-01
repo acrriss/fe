@@ -6,6 +6,8 @@ use App\Models\Partner;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Models\WebhookEntrega;
+use App\Notifications\VinculacionSolicitada;
+use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -134,6 +136,17 @@ describe('páginas del panel', function () {
                 ->component('PartnerPanel/Vinculaciones')
                 ->count('vinculaciones.data', 1)
                 ->where('vinculaciones.data.0.estado', 'pendiente'));
+    });
+
+    it('solicitar desde el panel notifica al dueño de la cuenta', function () {
+        Notification::fake();
+        partner_en_panel();
+        $directo = Contribuyente::factory()->create(['ruc' => '0992479248001']);
+        $dueno = User::factory()->create(['contribuyente_id' => $directo->id]);
+
+        $this->post(route('partner.vinculaciones.solicitar'), ['ruc' => '0992479248001']);
+
+        Notification::assertSentToTimes($dueno, VinculacionSolicitada::class, 1);
     });
 
     it('tokens crea (visible una vez) y revoca', function () {

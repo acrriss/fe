@@ -6,6 +6,7 @@ use App\Http\Middleware\ResolverContribuyente;
 use App\Models\Contribuyente;
 use App\Sri\Actions\AgregarLeyendasEmisor;
 use App\Sri\Actions\AgregarRucProveedor;
+use App\Sri\Anulacion\ExigirNotaCreditoAdmisible;
 use App\Sri\Data\ComprobanteData;
 use App\Sri\Data\Factura\FacturaData;
 use App\Sri\Data\GuiaRemision\GuiaRemisionData;
@@ -15,6 +16,7 @@ use App\Sri\Data\NotaDebito\NotaDebitoData;
 use App\Sri\Data\Retencion\ComprobanteRetencionData;
 use App\Sri\Enums\TipoComprobante;
 use App\Sri\Exceptions\DatoInvalido;
+use App\Sri\Exceptions\NotaCreditoNoAdmitida;
 use Carbon\Exceptions\InvalidFormatException;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -164,8 +166,14 @@ class EmitirComprobanteRequest extends FormRequest
             AgregarRucProveedor::rechazarSiVieneEnElPayload($comprobante);
             $comprobante->exigirQueLosPagosSumenElTotal();
 
+            $contribuyente = $this->contribuyente();
+
+            if ($comprobante instanceof NotaCreditoData && $contribuyente !== null) {
+                $this->container->make(ExigirNotaCreditoAdmisible::class)($comprobante, $contribuyente);
+            }
+
             return $comprobante;
-        } catch (DatoInvalido|CannotCreateData|CannotCastEnum|CannotCastDate|InvalidFormatException $excepcion) {
+        } catch (DatoInvalido|NotaCreditoNoAdmitida|CannotCreateData|CannotCastEnum|CannotCastDate|InvalidFormatException $excepcion) {
             throw ValidationException::withMessages([
                 'comprobante' => $excepcion->getMessage(),
             ]);

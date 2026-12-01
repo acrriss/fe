@@ -5,6 +5,7 @@ use App\Models\Contribuyente;
 use App\Models\Partner;
 use App\Models\User;
 use App\Sri\Actions\ConstruirXml;
+use App\Sri\Data\Factura\FacturaData;
 use App\Sri\Enums\TipoComprobante;
 use App\Sri\ValueObjects\CertificadoFirma;
 use App\Sri\ValueObjects\ClaveAcceso;
@@ -168,6 +169,32 @@ function comprobante_autorizado_con_xml(Contribuyente $contribuyente, string $ti
     $comprobante->infoTributaria->claveAcceso = ClaveAcceso::fromString($registro->clave_acceso);
 
     Storage::put($path = "comprobantes/{$registro->clave_acceso}.xml", ConstruirXml::render($comprobante));
+    $registro->update(['xml_path' => $path]);
+
+    return $registro;
+}
+
+/**
+ * Factura autorizada del contribuyente dado cuyo XML guardado es el del
+ * payload indicado (requiere Storage::fake()). Sirve para las reglas que
+ * dependen del comprador de la factura: anulación y nota de crédito a
+ * consumidor final.
+ *
+ * @param  array<string, mixed>  $payload
+ * @param  array<string, mixed>  $atributos
+ */
+function factura_autorizada(Contribuyente $contribuyente, array $payload, array $atributos = []): Comprobante
+{
+    // los atributos van como estado previo: autorizado() arma la clave de
+    // acceso con el secuencial y la fecha que ya tenga el registro
+    $registro = Comprobante::factory()
+        ->state(['contribuyente_id' => $contribuyente->id, ...$atributos])
+        ->autorizado()
+        ->create();
+
+    $factura = FacturaData::from($payload);
+    $factura->infoTributaria->claveAcceso = ClaveAcceso::fromString((string) $registro->clave_acceso);
+    Storage::put($path = "comprobantes/{$registro->clave_acceso}.xml", ConstruirXml::render($factura));
     $registro->update(['xml_path' => $path]);
 
     return $registro;

@@ -29,7 +29,7 @@ de todo lo que ocurre entre el momento en que tu sistema registra una venta y
 el momento en que existe un comprobante autorizado por el SRI:
 
 ```
-tu sistema  ──payload JSON──▶  FE  ──▶ genera la clave de acceso
+tu sistema  ──payload JSON──▶  FE  ──▶ genera (o valida) la clave de acceso
                                    ──▶ construye el XML de la ficha técnica
                                    ──▶ firma con XAdES-BES usando el .p12
                                    ──▶ envía a recepción del SRI
@@ -39,10 +39,12 @@ tu sistema  ──payload JSON──▶  FE  ──▶ genera la clave de acceso
 
 Dicho de otro modo: tú nos envías los datos del comprobante y nosotros nos
 ocupamos del resto. No necesitas generar la clave de acceso, ni construir el
-XML, ni firmarlo, ni comunicarte con los servicios del SRI. De hecho, si
-incluyes los campos `codDoc` o `claveAcceso` en tu envío, el servicio los
-ignorará deliberadamente, porque prefiere derivarlos él mismo a partir del tipo
-de comprobante que estés emitiendo.
+XML, ni firmarlo, ni comunicarte con los servicios del SRI. Si incluyes el
+campo `codDoc` en tu envío, el servicio lo ignorará deliberadamente, porque
+prefiere derivarlo él mismo a partir del tipo de comprobante que estés
+emitiendo. La clave de acceso, en cambio, puedes construirla tú si lo
+necesitas: el servicio la validará y emitirá con ella (lo explicamos en la
+sección 5).
 
 Hay tres conceptos que aparecerán una y otra vez en este manual, y que vale la
 pena fijar desde el principio:
@@ -265,6 +267,43 @@ conviene que conozcas de antemano:
   Te recomendamos aprovecharlos para reconciliar los comprobantes contra tus
   propios registros, como explicamos en la sección 8.
 
+### Si prefieres construir tú la clave de acceso
+
+Por defecto la clave de acceso la genera el servicio, con un código numérico
+aleatorio por comprobante, y te la devuelve en la respuesta (también en el
+`202` de la modalidad asíncrona). Si necesitas conocerla **antes** de llamarnos
+—por ejemplo, para imprimir el RIDE en una caja sin conexión y emitir después—,
+puedes construirla tú y enviarla en `infoTributaria.claveAcceso`:
+
+```json
+"infoTributaria": {
+  "ambiente": "1",
+  "tipoEmision": "1",
+  "ruc": "0922596788001",
+  "estab": "001",
+  "ptoEmi": "001",
+  "secuencial": "000000001",
+  "claveAcceso": "1007202601092259678800110010010000000011234567816",
+  …
+}
+```
+
+El servicio no la sustituye, pero sí la valida antes de emitir, conforme a la
+sección 5.2 de la ficha técnica del SRI:
+
+- Debe tener 49 dígitos y un dígito verificador (módulo 11) correcto.
+- La fecha, el tipo de comprobante, el RUC, el ambiente, la serie, el
+  secuencial y el tipo de emisión que contiene deben coincidir con los del
+  comprobante.
+- El código numérico (dígitos 40 a 47) es libre: el algoritmo para elegirlo es
+  potestad del emisor.
+
+Si la clave no cumple alguna de estas reglas recibirás un `422`, y el
+comprobante no se registra ni consume cuota. Si ya existe un comprobante con
+esa misma clave recibirás un `409`, con el `id` del comprobante existente para
+que lo consultes o lo reintentes. Si no envías la clave, o la envías vacía, el
+servicio la genera como siempre.
+
 ### La modalidad síncrona, que es la predeterminada
 
 Si no indicas lo contrario, la petición esperará a que el SRI resuelva antes de
@@ -277,7 +316,7 @@ la respuesta tiene este aspecto:
   "emitido": true,
   "id": "9f1c…",
   "tipo": "factura",
-  "claveAcceso": "1007202601092259678800110010010000000011234567811",
+  "claveAcceso": "1007202601092259678800110010010000000011234567816",
   "autorizacion": {
     "estado": "AUTORIZADO",
     "numero": "1007202601…",
@@ -362,9 +401,10 @@ tratarlas de forma distinta porque su origen y su solución son diferentes.
 Se manifiesta como una respuesta `422` y se produce **antes** de que el servicio
 llegue a comunicarse con el SRI. Corresponde a datos que incumplen la ficha
 técnica: un RUC mal formado, una fecha que no respeta el formato `dd/mm/aaaa`,
-un tipo de identificación desconocido, un dígito verificador incorrecto o un
-bloque de información ausente. El cuerpo de la respuesta incluye un objeto
-`errors` con el detalle de cada problema.
+un tipo de identificación desconocido, un dígito verificador incorrecto, un
+bloque de información ausente o una nota de crédito que la normativa no admite
+(sección 8, "Cómo anular un comprobante autorizado"). El cuerpo de la respuesta
+incluye un objeto `errors` con el detalle de cada problema.
 
 Estos casos son, casi siempre, defectos de tu integración. Te recomendamos
 registrarlos en tu sistema de logs junto con el payload que los provocó y
@@ -431,7 +471,8 @@ Estas son las condiciones del reintento:
 - Los componentes que forman la clave de acceso —la fecha, el tipo de
   comprobante, el RUC, el ambiente, la serie y el secuencial— no pueden
   modificarse en el payload corregido. Si alguno cambia, recibirás una respuesta
-  `422`.
+  `422`. Si el payload corregido trae `claveAcceso`, debe ser la del intento
+  original; de lo contrario, también recibirás un `422`.
 - El reintento reutiliza el registro original, de modo que conserva el mismo
   `id` y **no consume cuota adicional**.
 - Admite el parámetro `?async=1`, igual que la emisión.
@@ -482,6 +523,58 @@ primero.
 Para ahorrarte el trabajo de mantener esta tabla en tu código, cada comprobante
 incluye un campo booleano llamado `estadoFinal`. Cuando su valor es `false`,
 significa simplemente que conviene volver a consultar más adelante.
+
+### Cómo anular un comprobante autorizado
+
+El SRI no ofrece ningún servicio para anular comprobantes: la anulación se hace
+siempre en **SRI en Línea** (Facturación Electrónica → Anulación de
+comprobantes). Lo que sí puedes hacer es avisarnos con
+`POST /api/v1/comprobantes/{id}/anular`, sin cuerpo. Desde ese momento
+consultamos el estado del comprobante en el SRI hasta saber cómo terminó, y te
+lo notificamos por webhook. Puedes avisarnos antes o después de anularlo en el
+portal: el orden no importa. El contribuyente también puede pedir la anulación
+desde el panel web; en ese caso recibes los mismos eventos, empezando por
+`comprobante.anulacion_solicitada`.
+
+Si ya lo anulaste en el portal, la respuesta es un `200` y el comprobante llega
+con `anulacion.estado` en `anulado`. Si no, recibes un `202` y la anulación
+queda en curso. El campo `anulacion` del comprobante recorre estos estados:
+
+| `anulacion.estado` | Qué significa |
+|---|---|
+| `solicitada` | Nos avisaste, pero el SRI todavía ve el comprobante autorizado. |
+| `pendiente_de_anular` | El SRI espera que el receptor acepte la anulación. |
+| `anulado` | El SRI lo reporta anulado. Llega el evento `comprobante.anulado`. |
+| `sin_efecto` | El receptor rechazó la anulación o no respondió a tiempo. El comprobante sigue válido. Llega `comprobante.anulacion_sin_efecto`. |
+| `vencida` | Pasó el plazo sin que el SRI registrara la anulación. Llega `comprobante.anulacion_vencida`. |
+
+Las reglas las fija la Resolución NAC-DGERCGC25-00000014, reformada por la
+NAC-DGERCGC25-00000017:
+
+- **El plazo** para anular en línea vence el día 7 del mes siguiente a la
+  emisión (el siguiente día hábil si cae en feriado o fin de semana). Pasado
+  ese día, una factura o una liquidación de compra solo puede anularse con una
+  nota de crédito, y una retención o un documento complementario ya no puede
+  anularse. Si nos avisas fuera de plazo, respondemos con un `422` que te
+  indica la alternativa.
+- **Una factura a consumidor final** no se puede anular una vez transmitida al
+  SRI, ni siquiera con nota de crédito. También responde `422`. Por la misma
+  regla, al emitir una nota de crédito respondemos `422` si su comprador es
+  consumidor final (`07`), que el SRI rechaza con el error 69, o si modifica
+  una factura a consumidor final que emitiste con este servicio. El SRI no
+  verifica este último caso: autoriza la nota si el comprador viene
+  identificado. Nosotros lo detectamos solo con las facturas que emitimos, a
+  partir de `numDocModificado` y `fechaEmisionDocSustento`, así que conviene
+  que ambos sean exactos.
+- **La aceptación del receptor** solo se exige en retenciones, notas de crédito
+  y notas de débito: tiene 5 días hábiles para aceptar o rechazar. Mientras
+  tanto, el comprobante está `pendiente_de_anular`. Las facturas y las
+  liquidaciones de compra se anulan al instante, sin aceptación.
+
+Solo se anulan comprobantes `autorizado`: con cualquier otro estado, o si ya
+está anulado, respondemos con un `409`. Repetir el aviso de una anulación en
+curso no tiene efecto, y una anulación que quedó `sin_efecto` puede volver a
+avisarse mientras siga en plazo.
 
 ---
 
@@ -753,11 +846,23 @@ corresponde el evento.
 
 ### Los eventos disponibles
 
-Son cinco: `comprobante.autorizado`, `comprobante.devuelto`,
-`comprobante.no_autorizado`, `comprobante.fallido` y `certificado.por_vencer`.
+Son nueve: `comprobante.autorizado`, `comprobante.devuelto`,
+`comprobante.no_autorizado`, `comprobante.fallido`,
+`comprobante.anulacion_solicitada`, `comprobante.anulado`,
+`comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida` y
+`certificado.por_vencer`.
 
-Queremos llamar tu atención especialmente sobre el último. Suscribirte a
-`certificado.por_vencer` es la manera más sencilla de evitar uno de los
+Los de anulación notifican que se pidió anular un comprobante y cómo terminó
+esa anulación. La solicitud puede llegar por la API o desde el panel web, así
+que conviene que te suscribas a `comprobante.anulacion_solicitada` aunque las
+anulaciones las inicie siempre tu sistema. El SRI
+no ofrece un servicio para anular, así que la anulación se hace en SRI en
+Línea y el servicio la concilia consultando el estado del comprobante en el
+SRI. El campo `anulacion` del comprobante muestra en qué punto está; el
+flujo completo está en la sección 8.
+
+Queremos llamar tu atención especialmente sobre `certificado.por_vencer`.
+Suscribirte a él es la manera más sencilla de evitar uno de los
 incidentes más frustrantes y más caros que existen en este ámbito: un
 certificado que caduca un viernes por la tarde y deja a un negocio sin poder
 facturar durante todo el fin de semana.
@@ -897,6 +1002,7 @@ Y si el comprobante no existe, o su XML ya no está disponible, recibirás un
 | `GET` | `/comprobantes` | Listar emisiones (filtros `external_id` y `estado`) |
 | `GET` | `/comprobantes/{id}` | Consultar el estado de una emisión |
 | `POST` | `/comprobantes/{id}/reintentar` | Reenviar un comprobante rechazado |
+| `POST` | `/comprobantes/{id}/anular` | Avisar la anulación hecha (o por hacer) en SRI en Línea |
 | `GET` | `/comprobantes/{id}/ride` | Descargar el PDF |
 | `GET`·`POST`·`DELETE` | `/webhooks`, `/webhooks/{id}` | Gestionar los endpoints de webhook |
 | `GET` | `/webhooks/{id}/entregas` | Auditar las entregas realizadas |
@@ -931,7 +1037,7 @@ Y si el comprobante no existe, o su XML ya no está disponible, recibirás un
 | `401` | No enviaste token, o el token no es válido |
 | `403` | Usaste un token de usuario en el plano de partner |
 | `404` | El recurso no existe, o pertenece a otro contribuyente |
-| `409` | Falta el certificado · el estado no admite reintento · el RUC ya tiene otra cuenta · reutilizaste una clave de idempotencia con contenido distinto |
+| `409` | Falta el certificado · ya existe un comprobante con esa clave de acceso · el estado no admite reintento · el RUC ya tiene otra cuenta · reutilizaste una clave de idempotencia con contenido distinto |
 | `422` | El contenido es inválido, o el SRI devolvió o no autorizó el comprobante |
 | `429` | Superaste el límite de peticiones, o se agotó la cuota mensual |
 
@@ -974,6 +1080,11 @@ toma del almacén cifrado en cada emisión.
 **¿Quién lleva el control del secuencial?**
 Lo llevas tú. El servicio no lo genera automáticamente: se limita a validar que
 tenga 9 dígitos y que la clave de acceso resultante no esté repetida.
+
+**¿Puedo construir yo la clave de acceso?**
+Sí, aunque no es obligatorio. Envíala en `infoTributaria.claveAcceso` y el
+servicio la validará contra el comprobante y emitirá con ella; si no la envías,
+la genera él. Consulta la sección 5 para conocer las reglas.
 
 **¿Un reintento consume cuota?**
 No. El reintento reutiliza el registro original, de modo que no incrementa el

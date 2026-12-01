@@ -6,8 +6,8 @@ info:
     Soporta los **seis tipos**: factura, nota de crédito, nota de débito,
     comprobante de retención, guía de remisión y liquidación de compra.
 
-    El servicio encapsula la generación de la clave de acceso, la firma
-    XAdES-BES (con el certificado del contribuyente, almacenado en el
+    El servicio encapsula la generación de la clave de acceso (o valida la
+    que construya el integrador), la firma XAdES-BES (con el certificado del contribuyente, almacenado en el
     servicio), el ciclo recepción → autorización con el SRI y el registro
     del resultado.
 
@@ -47,10 +47,41 @@ info:
 
     En vez de hacer polling, registra un endpoint HTTPS y recibe los
     eventos `comprobante.autorizado`, `comprobante.devuelto`,
-    `comprobante.no_autorizado`, `comprobante.fallido` y
-    `certificado.por_vencer`. Un endpoint de **partner** recibe los
-    eventos de todos sus contribuyentes gestionados; uno de
-    **contribuyente**, solo los suyos.
+    `comprobante.no_autorizado`, `comprobante.fallido`,
+    `comprobante.anulacion_solicitada`, `comprobante.anulado`,
+    `comprobante.anulacion_sin_efecto`, `comprobante.anulacion_vencida`,
+    `certificado.por_vencer`, `vinculacion.aprobada`,
+    `vinculacion.rechazada`, `cuota.por_agotarse` y
+    `cuota.sublimite_por_agotarse`. Los de anulación notifican la solicitud
+    (venga de la API o del panel) y su desenlace, que fe concilia con la
+    consulta de validez del SRI (el SRI no tiene un servicio para anular:
+    se anula en SRI en Línea).
+
+    `certificado.por_vencer` se emite **30, 7 y 1 días antes** de la fecha
+    de vencimiento del certificado de firma (`validoHasta`): un evento por
+    cada uno de esos umbrales, publicado en la revisión diaria de las
+    08:00 (hora de Ecuador, America/Guayaquil). Un certificado cargado
+    cuando ya le quedan menos de 30 días solo recibe los umbrales que le
+    faltan (p. ej., cargado a 10 días del vencimiento: avisos a 7 y a 1
+    día). Al cargar un certificado nuevo, los umbrales se cuentan sobre su
+    propia fecha de vencimiento. fe avisa además por correo a los usuarios
+    del panel del contribuyente; `datos.notificadoPorCorreo` indica si lo
+    hizo, para que el integrador avise solo cuando nadie más lo hizo.
+
+    Un endpoint de **partner** recibe los eventos de todos sus
+    contribuyentes gestionados; uno de **contribuyente**, solo los suyos.
+    Los de vinculación avisan al partner que la solicitó cuando el dueño
+    de la cuenta la resuelve; `cuota.por_agotarse` cuando el consumo de
+    su cuota pool del mes llega al 80 % y al 100 % (una vez por umbral y
+    por mes; al 100 % ninguno de sus contribuyentes puede emitir), y
+    `cuota.sublimite_por_agotarse` cuando un contribuyente gestionado
+    llega al 80 % y al 100 % del sublímite que el partner le fijó
+    (`limite_mensual`; al 100 % solo ese contribuyente deja de emitir,
+    aunque el pool tenga espacio). Si la cuota pool o el sublímite
+    cambian a mitad de mes, los umbrales se vuelven a notificar sobre el
+    nuevo valor. Solo
+    los reciben endpoints de partner, y un endpoint de contribuyente no
+    puede suscribirse a ellos (`422`).
 
     Cada entrega es un `POST` JSON con cabeceras `X-Evento`, `X-Entrega`
     (id de la entrega) y firma HMAC-SHA256:
@@ -66,6 +97,17 @@ info:
     intento queda consultable en el registro de entregas. El XML firmado
     no viaja en el evento: descárgalo por la API con el `id` recibido.
 
+    Cada intento, también cada reintento, se firma de nuevo con el
+    timestamp del momento del envío (en segundos Unix); el cuerpo y
+    `X-Entrega` son idénticos en todos los intentos de una entrega
+    (`publicadoEn` conserva la fecha original del evento). Para verificar,
+    calcula el HMAC sobre el cuerpo crudo tal como llega, sin
+    re-serializarlo, compáralo en tiempo constante y rechaza los
+    timestamps fuera de una ventana corta (p. ej. ±5 minutos) para
+    descartar reenvíos maliciosos: los reintentos legítimos siempre traen
+    un timestamp vigente. Para no procesar dos veces el mismo evento,
+    deduplica por `X-Entrega`, no por el timestamp.
+
     **Idempotencia**
 
     Ante un timeout o corte de red, reintenta la emisión con la misma
@@ -80,6 +122,37 @@ info:
     caso el reintento no emite otro, sino que devuelve ese comprobante
     (recurso `Comprobante`, `202` si sigue en proceso y su emisión se
     retoma; `200` si ya es final), con `Idempotency-Replayed: true`.
+
+    **Errores de validación**
+
+    Un `422` trae `message` (el primer error) y `errors`, un objeto
+    indexado por la ruta del campo en el payload con la lista de sus
+    mensajes. Los mensajes vienen en español y su texto puede cambiar:
+    para asociar un error a un campo usa la clave de `errors`, no el texto.
+
+    **Códigos de error**
+
+    Los errores que el integrador necesita distinguir traen, junto a
+    `message`, un `codigo` estable (`ErrorApi`). Decide siempre por
+    `codigo`, nunca por el texto. La lista puede crecer: trata un código
+    desconocido según su estado HTTP.
+
+    | Estado | `codigo` | Qué significa | Qué hacer |
+    |---|---|---|---|
+    | 409 | `clave_acceso_registrada` | Ya existe un comprobante con esa clave; trae su `id` (o `null` si es de otro contribuyente) | Consultar o reintentar ese `id`; no emitir otro |
+    | 409 | `idempotencia_en_curso` | La petición original con esa `Idempotency-Key` aún no termina | Esperar `Retry-After` segundos y repetir |
+    | 409 | `idempotencia_payload_distinto` | Esa `Idempotency-Key` ya se usó con otro payload | Error del integrador: no repetir |
+    | 409 | `certificado_no_configurado` | El contribuyente no tiene certificado de firma | Cargar el certificado |
+    | 409 | `emision_en_curso` | `/reintentar` sobre un comprobante que otro proceso está enviando al SRI (p. ej. su emisión asíncrona) | Esperar `Retry-After` segundos y consultar su estado antes de reintentar |
+    | 409 | `estado_no_reintentable` | `/reintentar` sobre un comprobante que no está `devuelto`, `no_autorizado` ni `fallido` | Consultar su estado |
+    | 429 | `cuota_agotada` | Cuota mensual del plan (o pool del partner) agotada | No reintentar hasta ampliarla o hasta que se renueve |
+    | 429 | `sublimite_agotado` | Sublímite mensual que el partner fijó al gestionado, agotado | Ídem: el partner puede ampliarlo |
+    | 429 | `limite_por_minuto` | Demasiadas peticiones por minuto | Esperar `Retry-After` segundos |
+
+    `Retry-After` (segundos) viene en `idempotencia_en_curso`, en
+    `emision_en_curso`, en `limite_por_minuto` y en los dos de cuota; en estos últimos indica
+    cuánto falta para el día 1 del mes siguiente (hora de Ecuador), cuando
+    la cuota se renueva, salvo que se amplíe antes.
   version: 1.0.0
 servers:
   - url: /api/v1
@@ -368,9 +441,18 @@ paths:
         el contribuyente cargó con `PUT /contribuyente/certificado`.
 
         El RUC de `infoTributaria` debe coincidir con el del contribuyente
-        autenticado. El `codDoc` y la `claveAcceso` del payload se ignoran: el
-        servicio deriva el código del tipo y genera la clave de acceso (con
-        código numérico aleatorio por comprobante).
+        autenticado. El `codDoc` del payload se ignora: el servicio lo deriva
+        del tipo.
+
+        La `claveAcceso` es opcional:
+        - **Sin clave** (o vacía): el servicio la genera, con código numérico
+          aleatorio por comprobante.
+        - **Con clave**: el servicio la valida y emite con ella. Debe tener 49
+          dígitos con dígito verificador módulo 11 correcto, y su fecha,
+          tipo, RUC, ambiente, serie, secuencial y tipo de emisión deben
+          corresponder al comprobante (ficha §5.2). El código numérico
+          (dígitos 40 a 47) es libre. Una clave que no corresponde responde
+          `422` sin registrar el comprobante ni consumir cuota.
       parameters:
         - name: async
           in: query
@@ -455,16 +537,46 @@ paths:
         '401':
           description: Sin token o token inválido.
         '409':
-          description: El contribuyente no tiene certificado de firma configurado.
+          description: >
+            Distínguelos por `codigo`: `clave_acceso_registrada` (trae el `id`
+            del comprobante existente, para consultarlo o reintentarlo, y la
+            `claveAcceso`), `idempotencia_en_curso` (con `Retry-After`),
+            `idempotencia_payload_distinto` o `certificado_no_configurado`.
+          headers:
+            Retry-After:
+              description: Segundos antes de repetir; solo en `idempotencia_en_curso`.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ClaveAccesoRegistrada'
+                  - $ref: '#/components/schemas/ErrorApi'
         '422':
           description: >
-            Payload inválido, o (en modalidad síncrona) el SRI devolvió o no
-            autorizó el comprobante.
+            Payload inválido (incluida una `claveAcceso` mal formada o que no
+            corresponde al comprobante), o (en modalidad síncrona) el SRI
+            devolvió o no autorizó el comprobante. También es 422, antes de
+            enviarla al SRI, una nota de crédito que la normativa no admite:
+            con comprador consumidor final (`07`), o que modifica una factura
+            a consumidor final emitida por este servicio (Res.
+            NAC-DGERCGC25-00000014, Art. 3).
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
         '429':
-          description: Límite de peticiones excedido o cuota mensual del plan agotada.
+          description: >
+            Distínguelos por `codigo`: `limite_por_minuto`, `cuota_agotada`
+            (plan o pool del partner) o `sublimite_agotado` (gestionado).
+          headers:
+            Retry-After:
+              description: >
+                Segundos antes de reintentar. En los de cuota, lo que falta
+                para que se renueve el día 1 del mes siguiente.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorApi' }
     get:
       summary: Listar las emisiones del contribuyente
       description: >
@@ -520,9 +632,19 @@ paths:
         acceso y secuencial** del intento fallido (ficha del SRI, §5.10).
         Solo aplica a emisiones en estado `devuelto`, `no_autorizado` o
         `fallido`. Los componentes de la clave (fecha, tipo, RUC, ambiente,
-        serie, secuencial) no pueden cambiar en el payload corregido. El
+        serie, secuencial) no pueden cambiar en el payload corregido; si el
+        payload trae `claveAcceso`, debe ser la del intento original. El
         registro se reutiliza (mismo id), por lo que el reintento no
         consume cuota adicional. Admite `?async=1` igual que la emisión.
+
+        Si el SRI ya tiene la clave (la recibió en un intento cuya
+        respuesta se perdió, o aún la procesa), recepción la devuelve con
+        el código 43 (clave de acceso registrada) o 70 (clave de acceso en
+        procesamiento). fe no lo trata como una devolución, ni aquí ni en
+        la emisión: consulta la autorización y el comprobante termina
+        `autorizado`, `no_autorizado` o, si el SRI aún no la resuelve,
+        `recibido`. Por eso esos códigos nunca dejan un comprobante
+        `devuelto`.
       parameters:
         - name: id
           in: path
@@ -553,15 +675,90 @@ paths:
           description: No existe la emisión (o pertenece a otro contribuyente).
         '409':
           description: >
-            El estado actual no admite reintento, o el comprobante tiene una
-            emisión en curso.
+            El estado actual no admite reintento (`estado_no_reintentable`),
+            otro proceso está enviando el comprobante al SRI
+            (`emision_en_curso`, con `Retry-After`) o el contribuyente no
+            tiene certificado (`certificado_no_configurado`).
+          headers:
+            Retry-After:
+              description: Segundos sugeridos antes de consultar el estado (solo en `emision_en_curso`).
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorApi' }
         '422':
           description: >
-            Payload inválido, componentes de la clave modificados, tipo
-            distinto al original, o el SRI volvió a rechazar.
+            Payload inválido, componentes de la clave modificados, una
+            `claveAcceso` distinta de la original, tipo distinto al original,
+            o el SRI volvió a rechazar.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
+  /comprobantes/{id}/anular:
+    post:
+      summary: Avisar la anulación de un comprobante autorizado
+      description: >
+        El SRI no ofrece un servicio para anular: el emisor anula el
+        comprobante en SRI en Línea, y este endpoint avisa a fe para que
+        concilie el resultado con la consulta de validez del SRI. fe
+        consulta en el acto: si el emisor ya lo anuló en el portal, la
+        respuesta llega `anulado`; si no, la anulación queda en curso y su
+        desenlace se notifica por webhook (`comprobante.anulado`,
+        `comprobante.anulacion_sin_efecto` o `comprobante.anulacion_vencida`).
+        Al registrar la solicitud se publica `comprobante.anulacion_solicitada`;
+        también cuando se pide desde el panel.
+        El orden no importa: se puede avisar antes o después de anular en el
+        portal.
+
+
+        Reglas (Res. NAC-DGERCGC25-00000014, reformada por la
+        NAC-DGERCGC25-00000017): se anula en línea hasta el día 7 del mes
+        siguiente a la emisión (Art. 3); pasado ese plazo, una factura o
+        liquidación solo se anula con nota de crédito, y una retención o un
+        documento complementario ya no se anula (Art. 2). Una factura a
+        consumidor final no se anula nunca, ni con nota de crédito. Las
+        retenciones y las notas de crédito y débito necesitan que el
+        receptor acepte en 5 días hábiles (Art. 4); mientras tanto quedan
+        `pendiente_de_anular`. Las facturas y liquidaciones se anulan sin
+        aceptación.
+
+
+        Es idempotente: repetir el aviso de una anulación en curso devuelve
+        su estado actual. Una anulación `sin_efecto` puede avisarse de nuevo
+        mientras siga en plazo. No lleva cuerpo.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/XContribuyente'
+      responses:
+        '200':
+          description: El SRI ya reporta el comprobante anulado.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Comprobante' }
+        '202':
+          description: >
+            Anulación en curso (`solicitada` o `pendiente_de_anular`); el
+            desenlace llega por webhook.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Comprobante' }
+        '404':
+          description: No existe el comprobante (o pertenece a otro contribuyente).
+        '409':
+          description: El comprobante no está autorizado, o ya está anulado.
+        '422':
+          description: >
+            La normativa no permite anularlo: factura a consumidor final, o
+            fuera de plazo. El mensaje indica la alternativa, si la hay.
   /comprobantes/{id}/ride:
     get:
       summary: Descargar el RIDE (PDF) de un comprobante autorizado
@@ -694,9 +891,9 @@ paths:
               required: [ruc, razon_social]
               properties:
                 ruc: { type: string, description: 13 dígitos. }
-                razon_social: { type: string, maxLength: 255 }
-                nombre_comercial: { type: string, maxLength: 255 }
-                dir_matriz: { type: string, maxLength: 255 }
+                razon_social: { type: string, maxLength: 300 }
+                nombre_comercial: { type: string, maxLength: 300 }
+                dir_matriz: { type: string, maxLength: 300 }
                 limite_mensual:
                   type: [integer, 'null']
                   minimum: 1
@@ -797,9 +994,9 @@ paths:
             schema:
               type: object
               properties:
-                razon_social: { type: string, maxLength: 255 }
-                nombre_comercial: { type: [string, 'null'], maxLength: 255 }
-                dir_matriz: { type: [string, 'null'], maxLength: 255 }
+                razon_social: { type: string, maxLength: 300 }
+                nombre_comercial: { type: [string, 'null'], maxLength: 300 }
+                dir_matriz: { type: [string, 'null'], maxLength: 300 }
                 limite_mensual: { type: [integer, 'null'], minimum: 1 }
                 agente_retencion_resolucion:
                   type: [string, 'null']
@@ -879,7 +1076,10 @@ paths:
         dueño de la cuenta aprueba o rechaza desde su panel. Al aprobarse,
         el contribuyente pasa a ser gestionado por el partner (emisión
         on-behalf y cuota pool). Idempotente mientras la solicitud siga
-        pendiente. Consulte el estado con GET.
+        pendiente. Consulte el estado con GET o suscríbase a los webhooks
+        `vinculacion.aprobada` y `vinculacion.rechazada`. Al crearse la
+        solicitud, el dueño recibe un correo y un aviso en su panel;
+        repetirla mientras siga pendiente no vuelve a notificarlo.
       requestBody:
         required: true
         content:
@@ -994,7 +1194,15 @@ components:
         - comprobante.devuelto
         - comprobante.no_autorizado
         - comprobante.fallido
+        - comprobante.anulacion_solicitada
+        - comprobante.anulado
+        - comprobante.anulacion_sin_efecto
+        - comprobante.anulacion_vencida
         - certificado.por_vencer
+        - vinculacion.aprobada
+        - vinculacion.rechazada
+        - cuota.por_agotarse
+        - cuota.sublimite_por_agotarse
     WebhookEndpoint:
       type: object
       properties:
@@ -1026,14 +1234,27 @@ components:
         Cuerpo del POST que recibe el endpoint suscrito. En los eventos de
         comprobante, `datos` tiene la forma del schema Comprobante (sin
         `xmlFirmado`); en certificado.por_vencer trae `titular`,
-        `validoHasta` y `diasRestantes`.
+        `validoHasta`, `diasRestantes` (30, 7 o 1: el umbral que disparó
+        el evento) y `notificadoPorCorreo` (true si fe también avisó por
+        correo a los usuarios del panel del contribuyente; false si no
+        tiene usuarios, como los aprovisionados por un partner, y el aviso
+        queda a cargo del integrador); en vinculacion.aprobada y
+        vinculacion.rechazada, la forma del schema Vinculacion. En
+        vinculacion.rechazada `contribuyente.id` es null: el partner no
+        gestiona ese contribuyente. En cuota.por_agotarse `contribuyente`
+        es null (el evento es del partner) y `datos` trae `umbral` (80 o
+        100), `emisionesDelMes`, `cuotaMensual`, `periodo` (aaaa-mm) y
+        `renuevaEl` (fecha en que se renueva la cuota). En
+        cuota.sublimite_por_agotarse `contribuyente` es el gestionado y
+        `datos` trae `umbral`, `emisionesDelMes` (las de ese
+        contribuyente), `limiteMensual`, `periodo` y `renuevaEl`.
       properties:
         evento: { $ref: '#/components/schemas/EventoWebhook' }
         publicadoEn: { type: string, format: date-time }
         contribuyente:
-          type: object
+          type: [object, 'null']
           properties:
-            id: { type: string, format: uuid }
+            id: { type: [string, 'null'], format: uuid }
             ruc: { type: string }
         datos: { type: object }
     ContribuyenteGestionado:
@@ -1187,7 +1408,7 @@ components:
         ptoEmi: { type: string, description: '3 dígitos.' }
         secuencial: { type: string, description: '9 dígitos, único por serie.' }
         dirMatriz: { type: string }
-        claveAcceso: { type: string, description: 'Se genera en el servidor; solo se reutiliza en reintentos.' }
+        claveAcceso: { type: string, pattern: '^\d{49}$', description: 'Opcional. Si se omite (o va vacía), la genera el servidor; si se envía, debe corresponder al comprobante (§5.2) y se emite con ella. En reintentos, solo la del intento original.' }
         codDoc: { type: string, description: 'Se acepta y se descarta: siempre se deriva del tipo.' }
         agenteRetencion: { type: string, readOnly: true, description: 'Lo fija la configuración del contribuyente (Anexo 21); enviarlo da 422.' }
         contribuyenteRimpe: { type: string, readOnly: true, description: 'Lo fija la configuración del contribuyente (Anexo 22); enviarlo da 422.' }
@@ -1270,10 +1491,17 @@ components:
         fechaEmision: { type: string, description: 'dd/mm/aaaa.' }
         dirEstablecimiento: { type: string }
         obligadoContabilidad: { type: string, enum: ['SI', 'NO'] }
-        tipoIdentificacionComprador: { type: string }
+        tipoIdentificacionComprador: { type: string, description: 'No admite 07 (consumidor final): el SRI no autoriza notas de crédito a consumidor final.' }
         razonSocialComprador: { type: string }
         identificacionComprador: { type: string }
-        codDocModificado: { type: string, description: 'Tipo del documento que se modifica (01 = factura).' }
+        codDocModificado:
+          type: string
+          description: >
+            Tipo del documento que se modifica (01 = factura). Una factura a
+            consumidor final no admite nota de crédito (Res.
+            NAC-DGERCGC25-00000014, Art. 3). El SRI no lo valida; este
+            servicio sí, con las facturas que emitió: las identifica por
+            `numDocModificado` y `fechaEmisionDocSustento`, y responde 422.
         numDocModificado: { type: string, example: 001-001-000000001 }
         fechaEmisionDocSustento: { type: string, description: 'dd/mm/aaaa.' }
         totalSinImpuestos: { type: string }
@@ -1388,6 +1616,26 @@ components:
           properties:
             numero: { type: string }
             fecha: { type: string, format: date-time }
+        anulacion:
+          type: [object, 'null']
+          description: >
+            Null si nadie pidió anular el comprobante. Si no, el estado de
+            la anulación según la consulta de validez del SRI:
+            `solicitada` (el SRI aún lo ve autorizado),
+            `pendiente_de_anular` (espera la aceptación del receptor; solo
+            retenciones y notas de crédito/débito), `anulado`,
+            `sin_efecto` (el receptor la rechazó o no respondió en 5 días
+            hábiles; el comprobante sigue válido) o `vencida` (pasó el
+            plazo, día 7 del mes siguiente a la emisión, sin que el SRI la
+            registrara). Res. NAC-DGERCGC25-00000014, Arts. 3 y 4.
+          properties:
+            estado:
+              type: string
+              enum: [solicitada, pendiente_de_anular, anulado, sin_efecto, vencida]
+            anuladoEn:
+              type: [string, 'null']
+              format: date-time
+              description: Cuándo fe vio el comprobante ANULADO en el SRI.
         mensajes:
           type: array
           items: { type: string }
@@ -1409,6 +1657,39 @@ components:
             fecha: { type: string, format: date-time }
             mensajes: { type: array, items: { type: string } }
         xmlFirmado: { type: string, description: XML firmado en base64 }
+    ClaveAccesoRegistrada:
+      type: object
+      description: Ya existe un comprobante con la clave de acceso enviada.
+      properties:
+        message: { type: string, description: Mensaje accionable (reintentar el existente o usar otro secuencial/código numérico). }
+        codigo: { type: string, const: clave_acceso_registrada }
+        id:
+          type: [string, 'null']
+          format: uuid
+          description: Id del comprobante que ya tiene la clave.
+        claveAcceso: { type: string }
+    ErrorApi:
+      type: object
+      description: >
+        Error con código estable para máquinas (ver «Códigos de error» en la
+        descripción general). Decide por `codigo`; `message` es para
+        personas y su texto puede cambiar.
+      required: [message, codigo]
+      properties:
+        message: { type: string }
+        codigo:
+          type: string
+          description: Lista abierta; un código desconocido se trata según su estado HTTP.
+          enum:
+            - clave_acceso_registrada
+            - idempotencia_en_curso
+            - idempotencia_payload_distinto
+            - emision_en_curso
+            - certificado_no_configurado
+            - estado_no_reintentable
+            - cuota_agotada
+            - sublimite_agotado
+            - limite_por_minuto
     EmisionFallida:
       type: object
       description: Respuesta de error de la emisión/reintento síncrono.

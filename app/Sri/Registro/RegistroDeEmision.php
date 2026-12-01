@@ -7,13 +7,16 @@ use App\Jobs\ReconsultarAutorizacionJob;
 use App\Models\Comprobante;
 use App\Models\Contribuyente;
 use App\Models\WebhookEndpoint;
+use App\Sri\Cuota\AvisarConsumoDeCuota;
 use App\Sri\Data\ComprobanteData;
 use App\Sri\Enums\EstadoComprobante;
 use App\Sri\Enums\EventoWebhook;
+use App\Sri\Exceptions\ClaveAccesoRegistrada;
 use App\Sri\Exceptions\EmisionFallida;
 use App\Sri\Pipeline\EmisionEnCurso;
 use App\Sri\Respuestas\RespuestaAutorizacion;
 use App\Sri\ValueObjects\ClaveAcceso;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -24,6 +27,8 @@ use Illuminate\Support\Facades\Storage;
  */
 class RegistroDeEmision
 {
+    public function __construct(private AvisarConsumoDeCuota $avisarConsumoDeCuota) {}
+
     /**
      * La clave de acceso se recibe ya calculada y se persiste aquí, no al
      * completar el pipeline: así el 202 de la emisión asíncrona ya la
@@ -33,8 +38,15 @@ class RegistroDeEmision
      * pendiente: si se interrumpe, se retoma desde aquí (la cola es solo
      * transporte).
      *
+     * La clave es única: si el integrador repite una que ya emitió (o, con
+     * una probabilidad ínfima, se sortea la misma), el índice lo detecta
+     * incluso entre peticiones simultáneas y se reporta el comprobante que
+     * ya la tiene en vez de un error del servidor.
+     *
      * @param  array<string, mixed>  $payload
      * @param  array<array-key, mixed>|null  $metadata
+     *
+     * @throws ClaveAccesoRegistrada
      */
     public function crear(
         ComprobanteData $comprobante,
@@ -43,6 +55,43 @@ class RegistroDeEmision
         ClaveAcceso $claveAcceso,
         ?string $externalId = null,
         ?array $metadata = null,
+    ): Comprobante {
+        try {
+            $registro = $this->insertar($comprobante, $payload, $contribuyente, $claveAcceso, $externalId, $metadata);
+        } catch (UniqueConstraintViolationException $excepcion) {
+            $existente = Comprobante::query()
+                ->where('clave_acceso', $claveAcceso->value)
+                ->first();
+
+            if ($existente === null) {
+                throw $excepcion;
+            }
+
+            // la clave lleva el RUC, que ya coincide con el autenticado;
+            // aun así, el id de un comprobante ajeno nunca sale
+            throw ClaveAccesoRegistrada::para(
+                $claveAcceso,
+                $existente->contribuyente_id === $contribuyente->id ? $existente->uuid : null,
+            );
+        }
+
+        // la emisión ya consume cuota al registrarse (emisionesDelMes)
+        ($this->avisarConsumoDeCuota)($contribuyente);
+
+        return $registro;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @param  array<array-key, mixed>|null  $metadata
+     */
+    private function insertar(
+        ComprobanteData $comprobante,
+        array $payload,
+        Contribuyente $contribuyente,
+        ClaveAcceso $claveAcceso,
+        ?string $externalId,
+        ?array $metadata,
     ): Comprobante {
         return Comprobante::create([
             'contribuyente_id' => $contribuyente->id,
@@ -232,9 +281,22 @@ class RegistroDeEmision
     private function publicarEventoDeEstado(Comprobante $registro): void
     {
         $evento = EventoWebhook::porEstado($registro->estado);
+
+        if ($evento !== null) {
+            $this->publicarEvento($registro, $evento);
+        }
+    }
+
+    /**
+     * Publica un evento de comprobante con la representación del registro
+     * (la misma forma que el recurso de la API, sin el XML). También lo
+     * usa la conciliación de anulaciones.
+     */
+    public function publicarEvento(Comprobante $registro, EventoWebhook $evento): void
+    {
         $contribuyente = $registro->contribuyente;
 
-        if ($evento === null || $contribuyente === null) {
+        if ($contribuyente === null) {
             return;
         }
 
@@ -253,6 +315,10 @@ class RegistroDeEmision
             'autorizacion' => $registro->estado === EstadoComprobante::Autorizado ? [
                 'numero' => $registro->numero_autorizacion,
                 'fecha' => $registro->autorizado_en?->toIso8601String(),
+            ] : null,
+            'anulacion' => $registro->anulacion !== null ? [
+                'estado' => $registro->anulacion->value,
+                'anuladoEn' => $registro->anulado_en?->toIso8601String(),
             ] : null,
             'mensajes' => $registro->mensajes ?? [],
         ]);

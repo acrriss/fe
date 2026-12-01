@@ -13,10 +13,11 @@ use Closure;
  * Genera la clave de acceso de 49 dígitos y la asigna al comprobante.
  *
  * Si la emisión ya trae una clave se respeta, verificando antes que
- * corresponda a los datos del comprobante. Dos casos la traen: el
- * reintento de §5.10 de la ficha (un comprobante rechazado se reenvía con
- * LA MISMA clave y secuencial) y la emisión asíncrona, donde el endpoint
- * ya se la entregó al cliente al encolar.
+ * corresponda a los datos del comprobante. Tres casos la traen: el
+ * integrador que la construye él mismo (§5.2: la genera el aplicativo
+ * del contribuyente), el reintento de §5.10 de la ficha (un comprobante
+ * rechazado se reenvía con LA MISMA clave y secuencial) y la emisión
+ * asíncrona, donde el endpoint ya se la entregó al cliente al encolar.
  *
  * Si no trae código numérico explícito se usa uno aleatorio por
  * comprobante (el legado hardcodeaba "22568496" para todos).
@@ -48,6 +49,11 @@ final class GenerarClaveAcceso
      * del job (tras un timeout del SRI que quizá sí llegó) sortee un
      * código numérico nuevo y acabe emitiendo dos claves distintas para el
      * mismo secuencial.
+     *
+     * Una clave existente solo puede diferir del comprobante en el código
+     * numérico, que es potestad del emisor (§5.2); el resto de sus dígitos
+     * se compara con el comprobante y el dígito verificador ya lo validó
+     * ClaveAcceso al construirse.
      */
     public static function para(
         ComprobanteData $comprobante,
@@ -70,7 +76,15 @@ final class GenerarClaveAcceso
             if (! str_starts_with($existente->value, $prefijoEsperado)) {
                 throw DatoInvalido::porFormato(
                     'claveAcceso',
-                    'una clave cuyo prefijo corresponda al comprobante (fecha, tipo, RUC, ambiente, serie y secuencial no pueden cambiar al reintentar)',
+                    'una clave cuyo prefijo corresponda al comprobante (fecha, tipo, RUC, ambiente, serie y secuencial)',
+                    $existente->value,
+                );
+            }
+
+            if ($existente->tipoEmision() !== $infoTributaria->tipoEmision->value) {
+                throw DatoInvalido::porFormato(
+                    'claveAcceso',
+                    "una clave con tipo de emisión {$infoTributaria->tipoEmision->value}, el del comprobante",
                     $existente->value,
                 );
             }

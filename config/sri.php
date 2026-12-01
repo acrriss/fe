@@ -14,16 +14,20 @@ return [
     'wsdl' => [
         'recepcion' => env('SRI_WSDL_RECEPCION', resource_path('wsdl/RecepcionComprobantesOffline.wsdl')),
         'autorizacion' => env('SRI_WSDL_AUTORIZACION', resource_path('wsdl/AutorizacionComprobantesOffline.wsdl')),
+        'consulta' => env('SRI_WSDL_CONSULTA', resource_path('wsdl/ConsultaComprobante.wsdl')),
     ],
 
     'endpoints' => [
         'pruebas' => [
             'recepcion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline',
             'autorizacion' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline',
+            // consulta de validez (§8): estado vigente, anulaciones incluidas
+            'consulta' => 'https://celcer.sri.gob.ec/comprobantes-electronicos-ws/ConsultaComprobante',
         ],
         'produccion' => [
             'recepcion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/RecepcionComprobantesOffline',
             'autorizacion' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/AutorizacionComprobantesOffline',
+            'consulta' => 'https://cel.sri.gob.ec/comprobantes-electronicos-ws/ConsultaComprobante',
         ],
     ],
 
@@ -117,6 +121,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Anulación: conciliación con la consulta de validez del SRI (§8)
+    |--------------------------------------------------------------------------
+    |
+    | El plazo para anular en línea es el día 7 del mes siguiente a la
+    | emisión, corrido al siguiente día hábil (Res. NAC-DGERCGC25-00000014,
+    | Art. 3), más 5 días hábiles de aceptación del receptor en retenciones
+    | y notas de crédito/débito (Art. 4). Solo se descuentan los fines de
+    | semana: el margen absorbe los feriados (nacionales o locales) y el
+    | retraso del SRI en reflejar la anulación.
+    |
+    */
+
+    'anulacion' => [
+        'margen_dias_habiles' => env('SRI_ANULACION_MARGEN_DIAS_HABILES', 2),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Webhooks: notificaciones firmadas a integradores (§11)
     |--------------------------------------------------------------------------
     */
@@ -143,6 +165,18 @@ return [
         // ventana en la que una petición sin respuesta se considera "en
         // curso" (409); pasada, se asume proceso muerto y se reprocesa
         'en_curso_segundos' => env('SRI_IDEMPOTENCIA_EN_CURSO_SEGUNDOS', 90),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Aviso de consumo de la cuota mensual
+    |--------------------------------------------------------------------------
+    */
+
+    'cuota' => [
+        // porcentajes de la cuota del plan en los que se avisa al
+        // contribuyente directo (una vez por umbral y por mes)
+        'umbrales_aviso' => [80, 100],
     ],
 
     /*

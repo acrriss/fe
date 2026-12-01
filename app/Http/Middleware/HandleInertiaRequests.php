@@ -38,6 +38,14 @@ class HandleInertiaRequests extends Middleware
                 ],
                 'partner' => $partner?->only(['uuid', 'nombre', 'slug', 'email']),
             ],
+            // campana del panel actual (el de partners o el de
+            // contribuyentes): closure para no consultar en respuestas que
+            // no son Inertia. Nombre propio
+            // y no `notificaciones`: un prop de página con la misma clave
+            // lo reemplazaría (le pasó al listado "Ver todas")
+            'campana' => fn (): ?array => $request->routeIs('partner.*')
+                ? $partner?->campana()
+                : $user?->campana(),
             'flash' => [
                 'exito' => $request->session()->get('exito'),
                 'token' => $request->session()->get('token'),

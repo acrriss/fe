@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\EmitirComprobanteRequest;
 use App\Models\Comprobante;
 use App\Sri\Enums\EstadoComprobante;
+use App\Sri\Exceptions\ErrorDeApi;
 use App\Sri\Pipeline\EmitirComprobante;
 use App\Sri\Registro\RegistroDeEmision;
 use App\Sri\ValueObjects\ClaveAcceso;
@@ -43,11 +44,9 @@ class ReintentarComprobanteController extends Controller
         // aislamiento entre contribuyentes: un id ajeno "no existe"
         abort_unless($comprobante->contribuyente_id === $contribuyente->id, 404);
 
-        abort_unless(
-            in_array($comprobante->estado, self::REINTENTABLES, true),
-            409,
-            "Solo se reintentan emisiones devueltas, no autorizadas o fallidas (estado actual: {$comprobante->estado->value}).",
-        );
+        if (! in_array($comprobante->estado, self::REINTENTABLES, true)) {
+            throw ErrorDeApi::estadoNoReintentable($comprobante->estado);
+        }
 
         $comprobanteData = $request->comprobante();
 
@@ -57,13 +56,23 @@ class ReintentarComprobanteController extends Controller
             ]);
         }
 
+        // §5.10: se reutiliza la clave del intento anterior si existe; una
+        // clave en el payload solo se admite si es esa misma
+        $claveDelPayload = $comprobanteData->infoTributaria->claveAcceso;
+
+        if ($comprobante->clave_acceso !== null && $claveDelPayload !== null && $claveDelPayload->value !== $comprobante->clave_acceso) {
+            throw ValidationException::withMessages([
+                'comprobante.infoTributaria.claveAcceso' => "El reintento debe usar la clave de acceso del intento original ({$comprobante->clave_acceso}) (§5.10).",
+            ]);
+        }
+
         $registro = $registroDeEmision->reintentar($comprobante, $comprobanteData, $request->payloadComprobante());
 
-        // §5.10: se reutiliza la clave del intento anterior si existe
-        // (una emisión fallida antes de generar clave simplemente recibe una nueva)
+        // una emisión fallida antes de generar clave recibe la del payload
+        // o, si no trae, una nueva
         $claveAcceso = $registro->clave_acceso !== null
             ? ClaveAcceso::fromString($registro->clave_acceso)
-            : null;
+            : $claveDelPayload;
 
         return $this->procesarEmision(
             $request,

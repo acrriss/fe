@@ -39,6 +39,10 @@ class ComprobanteResource extends JsonResource
                 'numero' => $this->numero_autorizacion,
                 'fecha' => $this->autorizado_en?->toIso8601String(),
             ]),
+            'anulacion' => $this->anulacion !== null ? [
+                'estado' => $this->anulacion->value,
+                'anuladoEn' => $this->anulado_en?->toIso8601String(),
+            ] : null,
             'mensajes' => $this->mensajes ?? [],
             'xmlFirmado' => $this->when(
                 $autorizado && $this->xml_path !== null && Storage::exists($this->xml_path),

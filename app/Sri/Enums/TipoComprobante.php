@@ -83,6 +83,19 @@ enum TipoComprobante: string
     }
 
     /**
+     * Retenciones, notas de crédito y notas de débito solo se anulan si el
+     * receptor acepta en 5 días hábiles; el resto se anula al solicitarlo
+     * (Res. NAC-DGERCGC25-00000014, Art. 4).
+     */
+    public function anulacionRequiereAceptacion(): bool
+    {
+        return match ($this) {
+            self::ComprobanteRetencion, self::NotaCredito, self::NotaDebito => true,
+            self::Factura, self::LiquidacionCompra, self::GuiaRemision => false,
+        };
+    }
+
+    /**
      * Nombre del documento tal como se muestra en el RIDE.
      */
     public function etiqueta(): string
