@@ -125,6 +125,29 @@ info:
     indexado por la ruta del campo en el payload con la lista de sus
     mensajes. Los mensajes vienen en español y su texto puede cambiar:
     para asociar un error a un campo usa la clave de `errors`, no el texto.
+
+    **Códigos de error**
+
+    Los errores que el integrador necesita distinguir traen, junto a
+    `message`, un `codigo` estable (`ErrorApi`). Decide siempre por
+    `codigo`, nunca por el texto. La lista puede crecer: trata un código
+    desconocido según su estado HTTP.
+
+    | Estado | `codigo` | Qué significa | Qué hacer |
+    |---|---|---|---|
+    | 409 | `clave_acceso_registrada` | Ya existe un comprobante con esa clave; trae su `id` (o `null` si es de otro contribuyente) | Consultar o reintentar ese `id`; no emitir otro |
+    | 409 | `idempotencia_en_curso` | La petición original con esa `Idempotency-Key` aún no termina | Esperar `Retry-After` segundos y repetir |
+    | 409 | `idempotencia_payload_distinto` | Esa `Idempotency-Key` ya se usó con otro payload | Error del integrador: no repetir |
+    | 409 | `certificado_no_configurado` | El contribuyente no tiene certificado de firma | Cargar el certificado |
+    | 409 | `estado_no_reintentable` | `/reintentar` sobre un comprobante que no está `devuelto`, `no_autorizado` ni `fallido` | Consultar su estado |
+    | 429 | `cuota_agotada` | Cuota mensual del plan (o pool del partner) agotada | No reintentar hasta ampliarla o hasta que se renueve |
+    | 429 | `sublimite_agotado` | Sublímite mensual que el partner fijó al gestionado, agotado | Ídem: el partner puede ampliarlo |
+    | 429 | `limite_por_minuto` | Demasiadas peticiones por minuto | Esperar `Retry-After` segundos |
+
+    `Retry-After` (segundos) viene en `idempotencia_en_curso`, en
+    `limite_por_minuto` y en los dos de cuota; en estos últimos indica
+    cuánto falta para el día 1 del mes siguiente (hora de Ecuador), cuando
+    la cuota se renueva, salvo que se amplíe antes.
   version: 1.0.0
 servers:
   - url: /api/v1
@@ -508,13 +531,20 @@ paths:
           description: Sin token o token inválido.
         '409':
           description: >
-            El contribuyente no tiene certificado de firma configurado, o ya
-            existe un comprobante con esa clave de acceso. En el segundo caso
-            la respuesta trae el `id` del comprobante existente (para
-            consultarlo o reintentarlo) y la `claveAcceso`.
+            Distínguelos por `codigo`: `clave_acceso_registrada` (trae el `id`
+            del comprobante existente, para consultarlo o reintentarlo, y la
+            `claveAcceso`), `idempotencia_en_curso` (con `Retry-After`),
+            `idempotencia_payload_distinto` o `certificado_no_configurado`.
+          headers:
+            Retry-After:
+              description: Segundos antes de repetir; solo en `idempotencia_en_curso`.
+              schema: { type: integer }
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ClaveAccesoRegistrada' }
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ClaveAccesoRegistrada'
+                  - $ref: '#/components/schemas/ErrorApi'
         '422':
           description: >
             Payload inválido (incluida una `claveAcceso` mal formada o que no
@@ -528,7 +558,18 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/EmisionFallida' }
         '429':
-          description: Límite de peticiones excedido o cuota mensual del plan agotada.
+          description: >
+            Distínguelos por `codigo`: `limite_por_minuto`, `cuota_agotada`
+            (plan o pool del partner) o `sublimite_agotado` (gestionado).
+          headers:
+            Retry-After:
+              description: >
+                Segundos antes de reintentar. En los de cuota, lo que falta
+                para que se renueve el día 1 del mes siguiente.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorApi' }
     get:
       summary: Listar las emisiones del contribuyente
       description: >
@@ -626,7 +667,13 @@ paths:
         '404':
           description: No existe la emisión (o pertenece a otro contribuyente).
         '409':
-          description: El estado actual no admite reintento.
+          description: >
+            El estado actual no admite reintento (`estado_no_reintentable`)
+            o el contribuyente no tiene certificado
+            (`certificado_no_configurado`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorApi' }
         '422':
           description: >
             Payload inválido, componentes de la clave modificados, una
@@ -1594,11 +1641,33 @@ components:
       description: Ya existe un comprobante con la clave de acceso enviada.
       properties:
         message: { type: string, description: Mensaje accionable (reintentar el existente o usar otro secuencial/código numérico). }
+        codigo: { type: string, const: clave_acceso_registrada }
         id:
           type: [string, 'null']
           format: uuid
           description: Id del comprobante que ya tiene la clave.
         claveAcceso: { type: string }
+    ErrorApi:
+      type: object
+      description: >
+        Error con código estable para máquinas (ver «Códigos de error» en la
+        descripción general). Decide por `codigo`; `message` es para
+        personas y su texto puede cambiar.
+      required: [message, codigo]
+      properties:
+        message: { type: string }
+        codigo:
+          type: string
+          description: Lista abierta; un código desconocido se trata según su estado HTTP.
+          enum:
+            - clave_acceso_registrada
+            - idempotencia_en_curso
+            - idempotencia_payload_distinto
+            - certificado_no_configurado
+            - estado_no_reintentable
+            - cuota_agotada
+            - sublimite_agotado
+            - limite_por_minuto
     EmisionFallida:
       type: object
       description: Respuesta de error de la emisión/reintento síncrono.

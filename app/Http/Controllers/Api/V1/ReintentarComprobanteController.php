@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\EmitirComprobanteRequest;
 use App\Models\Comprobante;
 use App\Sri\Enums\EstadoComprobante;
+use App\Sri\Exceptions\ErrorDeApi;
 use App\Sri\Pipeline\EmitirComprobante;
 use App\Sri\Registro\RegistroDeEmision;
 use App\Sri\ValueObjects\ClaveAcceso;
@@ -43,11 +44,9 @@ class ReintentarComprobanteController extends Controller
         // aislamiento entre contribuyentes: un id ajeno "no existe"
         abort_unless($comprobante->contribuyente_id === $contribuyente->id, 404);
 
-        abort_unless(
-            in_array($comprobante->estado, self::REINTENTABLES, true),
-            409,
-            "Solo se reintentan emisiones devueltas, no autorizadas o fallidas (estado actual: {$comprobante->estado->value}).",
-        );
+        if (! in_array($comprobante->estado, self::REINTENTABLES, true)) {
+            throw ErrorDeApi::estadoNoReintentable($comprobante->estado);
+        }
 
         $comprobanteData = $request->comprobante();
 

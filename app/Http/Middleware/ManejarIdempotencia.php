@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\ClaveIdempotencia;
 use App\Models\Contribuyente;
+use App\Sri\Exceptions\ErrorDeApi;
 use Closure;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
@@ -50,20 +51,16 @@ class ManejarIdempotencia
 
         if ($existente !== null && ! $existente->expirada()) {
             if ($existente->respondida()) {
-                abort_if(
-                    $existente->huella !== $huella,
-                    409,
-                    'La Idempotency-Key ya fue usada con un payload distinto.',
-                );
+                if ($existente->huella !== $huella) {
+                    throw ErrorDeApi::idempotenciaPayloadDistinto();
+                }
 
                 return $this->reproducir($existente);
             }
 
-            abort_if(
-                $existente->enCursoVigente(),
-                409,
-                'La petición original con esta Idempotency-Key sigue en curso; reintente en unos segundos.',
-            );
+            if ($existente->enCursoVigente()) {
+                throw ErrorDeApi::idempotenciaEnCurso();
+            }
         }
 
         // clave expirada o en-curso huérfana (proceso muerto): se libera
@@ -90,7 +87,7 @@ class ManejarIdempotencia
             ]);
         } catch (UniqueConstraintViolationException) {
             // carrera: otra petición registró la clave hace un instante
-            abort(409, 'La petición original con esta Idempotency-Key sigue en curso; reintente en unos segundos.');
+            throw ErrorDeApi::idempotenciaEnCurso();
         }
 
         $respuesta = $next($request);

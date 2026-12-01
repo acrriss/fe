@@ -1,12 +1,15 @@
 <?php
 
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Sri\Enums\CodigoError;
 use App\Sri\Exceptions\AnulacionNoPermitida;
 use App\Sri\Exceptions\ClaveAccesoRegistrada;
 use App\Sri\Exceptions\DatoInvalido;
+use App\Sri\Exceptions\ErrorDeApi;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -74,9 +77,36 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*')) {
                 return response()->json([
                     'message' => $excepcion->getMessage(),
+                    'codigo' => CodigoError::ClaveAccesoRegistrada->value,
                     'id' => $excepcion->comprobanteId,
                     'claveAcceso' => $excepcion->claveAcceso->value,
                 ], 409);
+            }
+
+            return null;
+        });
+
+        // Errores con código estable (`codigo`): el integrador los distingue
+        // sin leer el texto, que puede cambiar.
+        $exceptions->render(function (ErrorDeApi $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => $excepcion->getMessage(),
+                    'codigo' => $excepcion->codigo->value,
+                ], $excepcion->getStatusCode(), $excepcion->getHeaders());
+            }
+
+            return null;
+        });
+
+        // El límite por minuto conserva las cabeceras del limitador
+        // (Retry-After, X-RateLimit-*) y suma su código.
+        $exceptions->render(function (ThrottleRequestsException $excepcion, Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'message' => 'Se superó el límite de peticiones por minuto; reintente cuando indique Retry-After.',
+                    'codigo' => CodigoError::LimitePorMinuto->value,
+                ], 429, $excepcion->getHeaders());
             }
 
             return null;

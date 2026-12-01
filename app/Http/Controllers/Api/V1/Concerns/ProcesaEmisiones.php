@@ -9,6 +9,7 @@ use App\Models\Comprobante;
 use App\Models\Contribuyente;
 use App\Sri\Data\ComprobanteData;
 use App\Sri\Exceptions\EmisionFallida;
+use App\Sri\Exceptions\ErrorDeApi;
 use App\Sri\Pipeline\EmisionEnCurso;
 use App\Sri\Pipeline\EmitirComprobante;
 use App\Sri\Registro\RegistroDeEmision;
@@ -91,11 +92,9 @@ trait ProcesaEmisiones
         $contribuyente = $request->contribuyente()
             ?? abort(403, 'El usuario no pertenece a ningún contribuyente.');
 
-        abort_unless(
-            $contribuyente->tieneCertificado(),
-            409,
-            'El contribuyente no tiene un certificado de firma configurado.',
-        );
+        if (! $contribuyente->tieneCertificado()) {
+            throw ErrorDeApi::certificadoNoConfigurado();
+        }
 
         return $contribuyente;
     }

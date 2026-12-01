@@ -245,16 +245,23 @@ class Contribuyente extends Model
         $partner = $this->partner;
 
         if ($partner !== null) {
-            if ($this->limite_mensual !== null && $this->emisionesDelMes() >= $this->limite_mensual) {
-                return true;
-            }
-
-            return $partner->agotoCuotaMensual();
+            return $this->agotoSublimite() || $partner->agotoCuotaMensual();
         }
 
         $plan = $this->plan;
 
         return $plan !== null && $this->emisionesDelMes() >= $plan->cuota_mensual;
+    }
+
+    /**
+     * Gestionado que agotó el sublímite mensual que le fijó su partner,
+     * aunque el pool del partner tenga espacio.
+     */
+    public function agotoSublimite(): bool
+    {
+        return $this->partner_id !== null
+            && $this->limite_mensual !== null
+            && $this->emisionesDelMes() >= $this->limite_mensual;
     }
 
     /**

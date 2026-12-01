@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Concerns\ProcesaEmisiones;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\EmitirComprobanteRequest;
 use App\Sri\Actions\GenerarClaveAcceso;
+use App\Sri\Exceptions\ErrorDeApi;
 use App\Sri\Pipeline\EmitirComprobante;
 use App\Sri\Registro\RegistroDeEmision;
 use Illuminate\Http\JsonResponse;
@@ -33,11 +34,13 @@ class EmitirComprobanteController extends Controller
     ): JsonResponse {
         $contribuyente = $this->contribuyenteHabilitado($request);
 
-        abort_if(
-            $contribuyente->agotoCuotaMensual(),
-            429,
-            'La cuota mensual del plan está agotada.',
-        );
+        // el sublímite solo se distingue cuando ya se agotó algo: la
+        // emisión normal no paga un conteo extra
+        if ($contribuyente->agotoCuotaMensual()) {
+            throw $contribuyente->agotoSublimite()
+                ? ErrorDeApi::sublimiteAgotado()
+                : ErrorDeApi::cuotaAgotada();
+        }
 
         $comprobante = $request->comprobante();
 
